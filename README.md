@@ -6,7 +6,7 @@ It also maps your course from OpenStreetMap for GPS yardages (front, middle, bac
 
 It is an installable web app (PWA): open it once in Chrome on Android, add it to the home screen, and it runs full-screen and keeps working on the course with no signal.
 
-**Full specification:** [docs/SPEC.md](docs/SPEC.md) (what was built, why, and how the ball-flight model was fitted and checked).
+**Live app:** https://cypenman.github.io/pin-high/ · **Full specification:** [docs/SPEC.md](docs/SPEC.md) (what was built, why, and how the ball-flight model was fitted and checked).
 
 ## What's inside
 
@@ -42,12 +42,23 @@ The only network requests are to [Open-Meteo](https://open-meteo.com) (weather, 
 
 The app is plain HTML, CSS and JavaScript: GitHub Pages can serve it as it is.
 
-1. On GitHub, open the **CyPenman** repository → **Settings** → **Pages**.
-2. *Build and deployment* → Source: **Deploy from a branch** → Branch: **`claude/personal-project-exploration-tb8fzv`**, folder **/ (root)** → **Save**.
-3. After a minute or two it is live at **https://cypenman.github.io/CyPenman/pin-high/**.
-4. Open that link in Chrome on your Android phone → **⋮** → **Add to Home screen** (or **Install app**).
+### 1. Turn on GitHub Pages (one-time)
 
-GitHub Pages serves the whole branch, so only app code lives here: no personal data.
+GitHub Pages on a free account needs a **public** repository. The repository holds only app code and no personal data.
+
+1. On GitHub, open the **pin-high** repository → **Settings** → **Pages**.
+2. *Build and deployment* → Source: **Deploy from a branch** → Branch: **main** / **(root)** → **Save**.
+3. Wait a minute or two. The app is then live at **https://cypenman.github.io/pin-high/**.
+
+### 2. Install it
+
+1. Open that link in **Chrome** on your Android phone and allow location when asked.
+2. Tap **⋮** → **Add to Home screen** (or **Install app**).
+3. Open **Pin High** from the home screen. It runs full-screen, stays upright, and works offline from then on.
+
+Updates: after a new version is pushed, the app picks it up the next time it's opened online and says "Pin High was updated". Close and reopen it to switch to the new version.
+
+Pin High first lived in a folder of the CyPenman repository (https://cypenman.github.io/CyPenman/pin-high/). Both addresses are on the same site, so your bag, rounds and courses carry over to the new address.
 
 ## Development
 

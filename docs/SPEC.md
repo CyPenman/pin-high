@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **What it is** | An installable web app (PWA) golf caddie: plays-like yardages from a ball-flight model, course GPS from OpenStreetMap, and strokes-gained round tracking |
-| **Live app** | https://cypenman.github.io/CyPenman/pin-high/ (once GitHub Pages is switched on for the branch, see the README) |
-| **Code** | https://github.com/CyPenman/CyPenman, branch `claude/personal-project-exploration-tb8fzv`, folder `pin-high/` |
+| **Live app** | https://cypenman.github.io/pin-high/ |
+| **Code** | https://github.com/CyPenman/pin-high (branch `main`, served by GitHub Pages) |
 | **Status** | Version 2: scorecard, handicap, stats, smart distances, self-mapped courses |
 | **Last updated** | 24 December 2026 |
 
@@ -76,7 +76,7 @@ It runs in Chrome on Android, installs to the home screen, and works offline on 
 | Slope on the course | **Open-Meteo terrain heights (90 m model)** for the ball and the flag | Phone GPS altitude is too noisy. A 90 m terrain model is coarse but catches real elevation changes; the app labels it as a guide. |
 | Strokes-gained baseline | **PGA Tour (Broadie)** | The standard, published baseline. Every amateur loses to it; the analysis focuses on *where* you lose the most. Amateur baselines are not published to the same standard. |
 | Practice priorities | **Rank shot types by strokes lost per round** | Frequency matters as much as how bad a shot is: losing a little on 15 approaches can cost more than one disaster. |
-| Hosting | **GitHub Pages from this branch** | Free and HTTPS (which GPS and offline support need). |
+| Hosting | **Its own repository, served by GitHub Pages** (like Fret Forge) | Free and HTTPS (which GPS and offline support need). It started in a folder of the CyPenman repository and moved here with its history. |
 | Name | **Pin High** | The golf phrase for a ball that finishes level with the flag: exactly what the plays-like number is for. |
 
 ---
