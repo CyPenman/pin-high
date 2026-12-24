@@ -11,11 +11,12 @@ export function saveActive(r) {
 /**
  * Start a round.
  * holes: [{number, par, si}]; players: [{id, name, index}] with 'me' first;
- * mode: 'score' (scores only) or 'shots' (every stroke, for strokes gained).
+ * mode: 'score' (scorecard and stats) or 'shots' (also each stroke's GPS position, for
+ * strokes gained and smart distances).
  */
 export function start({ courseId = null, courseName = 'Round', holes, tee = null, format = 'stableford', mode = 'score', players = null, allowance = 0.95 }) {
   const r = {
-    v: 2,
+    v: 3,
     id: store.uid(),
     date: new Date().toISOString(),
     courseId,
@@ -25,7 +26,8 @@ export function start({ courseId = null, courseName = 'Round', holes, tee = null
     mode,
     allowance,
     players: players || [{ id: 'me', name: 'You', index: null }],
-    holes: holes.map((x) => ({ number: x.number, par: x.par || 4, si: x.si || null, lengthM: x.lengthM || null, shots: [], scores: {}, done: false, pin: null })),
+    holes: holes.map((x) => ({ number: x.number, par: x.par || 4, si: x.si || null, lengthM: x.lengthM || null, marks: [], scores: {} })),
+    current: holes[0]?.number ?? 1,
   };
   saveActive(r);
   return r;
@@ -34,7 +36,8 @@ export function finish() {
   const r = active();
   if (!r) return null;
   // keep the holes that were played
-  const out = { ...r, holes: r.holes.filter((x) => (x.shots && x.shots.length) || Object.values(x.scores || {}).some((v) => v && v.strokes != null)) };
+  const out = { ...r, holes: r.holes.filter((x) => (x.shots && x.shots.length) || (x.marks && x.marks.length) || Object.values(x.scores || {}).some((v) => v && v.strokes != null)) };
+  delete out.current;
   if (out.holes.length) store.saveRound(out);
   store.set('active', null);
   return out;

@@ -33,7 +33,7 @@ for (const [orient, desc] of [['portrait', S23], ['landscape', { ...S23, viewpor
         if (bx.width === 0) continue;
         if (i.type === 'number' && (i.scrollWidth > i.clientWidth || bx.width < 48)) res.clipped.push(`${i.id || i.name} ${Math.round(bx.width)}px`);
       }
-      const inScroller = (el) => el.closest('.scroll,.fc,.hole-bar,.clubchips,.sheet-wrap,svg');
+      const inScroller = (el) => el.closest('.scroll,.fc,.hole-bar,.rd-strip,.clubchips,.sheet-wrap,svg');
       for (const el of document.querySelectorAll('main *')) {
         if (inScroller(el)) continue;
         const bx = el.getBoundingClientRect();
@@ -63,10 +63,15 @@ for (const [orient, desc] of [['portrait', S23], ['landscape', { ...S23, viewpor
   await p.click('text=Courses near me'); await p.waitForSelector('button.item:has-text("Seaward Links")'); await audit('course-list');
   await p.click('button.item:has-text("Seaward Links")'); await p.waitForSelector('.holemap'); await p.waitForTimeout(1000); await audit('course-hole');
   await p.click('text=Start a round here'); await p.waitForSelector('.sheet'); await audit('round-setup');
-  await p.click('.sheet button[role=radio]:has-text("Every shot")'); await p.click('.sheet button:has-text("Add a player")'); await p.click('.sheet button:has-text("Start round")');
-  await p.waitForSelector('.player-score'); await audit('course-logging');
-  await p.click('.lies button:has-text("Green")'); await audit('course-logging-green');
-  await p.click('text=Card'); await p.waitForSelector('.card-table'); await audit('card'); await p.click('.sheet .icon-btn[aria-label="Close"]');
+  await p.click('.sheet button[role=radio]:has-text("Track shots")'); await p.click('.sheet button:has-text("Add a player")'); await p.click('.sheet button:has-text("Start round")');
+  await p.waitForSelector('.rd-nums'); await p.waitForTimeout(800); await audit('round');
+  await p.click('.rd-pl >> nth=0 >> .rd-nums button:text-is("5")'); await p.click('.rd-pl >> nth=1 >> .rd-nums button:text-is("4")');
+  await p.click('.rd-mark');
+  if (await p.locator('.sheet').count()) { await p.waitForTimeout(300); await audit('round-shot-sheet'); await p.click('.sheet button:has-text("Add shot")'); await p.waitForTimeout(300); }
+  await p.click('.rd-row:has(.rd-lab:has-text("Putts")) button:text-is("2")'); await audit('round-tracked');
+  await p.click('.rd-pl >> nth=1 >> .rd-nums button[aria-label="Other score"]'); await p.waitForSelector('.sheet'); await audit('round-other-score'); await p.click('.sheet .icon-btn[aria-label="Close"]'); await p.waitForTimeout(300);
+  await p.click('.rd-line button:has-text("Card")'); await p.waitForSelector('.card-table'); await audit('card'); await p.click('.sheet .icon-btn[aria-label="Close"]'); await p.waitForTimeout(300);
+  await p.click('.rd-foot button:has-text("Map")'); await p.waitForSelector('.holemap'); await p.waitForTimeout(600); await audit('course-in-round');
   await p.goto(base + '#stats'); await p.waitForSelector('h1');
   if (await p.locator('text=Load sample rounds').count()) await p.click('text=Load sample rounds');
   await p.waitForTimeout(400); await audit('stats');

@@ -308,3 +308,9 @@ export function kpi(v, k) {
 }
 
 export { shotWind, airState };
+
+/** Strokes gained as text: +0.42, −1.10, 0.00. */
+export function signed(v) {
+  const r = Math.round(v * 100) / 100;
+  return r > 0 ? `+${r.toFixed(2)}` : r < 0 ? `−${Math.abs(r).toFixed(2)}` : '0.00';
+}

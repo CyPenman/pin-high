@@ -15,8 +15,9 @@ const VIEWS = {
   bag: () => import('./views/bag.js'),
   learn: () => import('./views/learn.js'),
   prefs: () => import('./views/settings.js'),
+  round: () => import('./views/round.js'),
 };
-const TAB_OF = { prefs: 'bag' };
+const TAB_OF = { prefs: 'bag', round: 'course' };
 
 let cleanup = null;
 let token = 0;
@@ -47,6 +48,7 @@ async function route() {
   if (my !== token) return;
   clear(view);
   window.scrollTo(0, 0);
+  roundPill(key);
   try {
     cleanup = (await mod.render(view)) || null;
   } catch (e) {
@@ -62,6 +64,30 @@ export function renderStatus() {
   const when = c.source === 'manual' ? 'set by hand' : c.source === 'live' ? `live · ${fmtAgo(Date.now() - c.at)}` : `forecast · ${fmtAgo(Date.now() - c.at)}`;
   statusEl.replaceChildren(h('div', bits.join(' · ')), h('div', when));
 }
+
+/** While a round is open, a button on every other screen back to its scorecard. */
+let pillKey = null;
+function roundPill(key = pillKey) {
+  pillKey = key;
+  const r = store.get('active', null);
+  let el = document.getElementById('round-pill');
+  const show = r && key !== 'round';
+  document.body.classList.toggle('has-pill', !!show);
+  if (!show) {
+    el?.remove();
+    return;
+  }
+  if (!el) {
+    el = h('a', { id: 'round-pill', class: 'round-pill', href: '#round' });
+    document.body.append(el);
+  }
+  const hole = r.current ?? r.holes?.[0]?.number ?? 1;
+  el.setAttribute('aria-label', `Back to your round at ${r.courseName}: hole ${hole}`);
+  el.replaceChildren(
+    h('span', { class: 'in' }, h('span', { class: 'live' }), h('span', { class: 'txt' }, h('b', `Hole ${hole}`), ` · ${r.courseName}`), h('span', { class: 'go' }, 'Scorecard ›')),
+  );
+}
+store.on('active', () => roundPill());
 
 store.on('cond', renderStatus);
 store.on('weather', renderStatus);

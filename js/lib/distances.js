@@ -28,7 +28,7 @@ export function measuredShots(rounds) {
   for (const r of rounds) {
     if (r.sample) continue;
     for (const hole of r.holes || []) {
-      const shots = hole.shots || [];
+      const shots = hole.marks || hole.shots || [];
       for (let i = 0; i < shots.length - 1; i++) {
         const a = shots[i];
         const b = shots[i + 1];

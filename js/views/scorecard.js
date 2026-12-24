@@ -4,8 +4,9 @@ import { h, clear, sheet, segmented, toast } from '../lib/ui.js';
 import * as store from '../lib/store.js';
 import * as rounds from '../lib/rounds.js';
 import * as cc from '../lib/coursecard.js';
-import { normRound, playerPH, received, myHole, cardTotals, playerStrokes, cardText, indexHistory, ME } from '../lib/score.js';
+import { normRound, playerPH, received, cardTotals, playerStrokes, cardText, indexHistory, ME } from '../lib/score.js';
 import { stableford, fmtIndex } from '../lib/whs.js';
+import { shapeOf } from './shapes.js';
 
 /** The player's index: the official one from Settings, else Pin High's estimate. */
 export function myIndexGuess() {
@@ -34,7 +35,7 @@ export function setupRound({ course = null, onStart }) {
   let tees = cardData ? cardData.tees.slice() : [];
   let teeIdx = tees.length ? 0 : -1;
   let format = 'stableford';
-  let mode = 'score';
+  let mode = store.get('lastRoundMode', 'score');
   let nHoles = 18;
   const guess = myIndexGuess();
   const players = [{ id: ME, name: S.myName || 'You', index: guess.index }];
@@ -82,8 +83,8 @@ export function setupRound({ course = null, onStart }) {
         h('span', { class: 'field-label' }, 'Format'),
         segmented('format', [['stableford', 'Stableford'], ['stroke', 'Stroke play']], format, (v) => (format = v), { small: true, label: 'Format' }),
         h('span', { class: 'field-label' }, 'Your scoring'),
-        segmented('mode', [['score', 'Scores only'], ['shots', 'Every shot']], mode, (v) => (mode = v), { small: true, label: 'How you record' }),
-        h('p', { class: 'hint' }, 'Every shot: log each stroke (GPS fills the distance) for strokes gained and smart club distances. Scores only: strokes, putts and fairway, like a paper card.'),
+        segmented('mode', [['score', 'Scorecard'], ['shots', 'Track shots']], mode, (v) => (mode = v), { small: true, label: 'How you record' }),
+        h('p', { class: 'hint' }, 'Scorecard: score, putts, fairway and penalties, a few taps a hole. Track shots: also one tap by your ball before each shot, and GPS records where you played from, for strokes gained and smart club distances.'),
         h('span', { class: 'field-label' }, 'Players (Handicap Index; a plus handicap as +1.2)'),
       );
       players.forEach((p, i) => {
@@ -122,6 +123,7 @@ export function setupRound({ course = null, onStart }) {
               if (ps[0].name !== S.myName) store.saveSettings({ myName: ps[0].name });
               const holes = course ? cardData.holes : Array.from({ length: nHoles }, (_, i) => ({ number: i + 1, par: 4, si: null }));
               const tee = teeIdx >= 0 ? tees[teeIdx] : null;
+              store.set('lastRoundMode', mode);
               const r = rounds.start({ courseId: course ? course.id : null, courseName: course ? course.name : (box.dataset.name || '').trim() || 'Round', holes, tee, format, mode, players: ps });
               close();
               onStart(r);
@@ -136,124 +138,8 @@ export function setupRound({ course = null, onStart }) {
   });
 }
 
-/** Dots for the strokes a player gets on a hole. */
-function dots(n) {
-  if (!n) return '';
-  return n > 0 ? '•'.repeat(n) : '−'.repeat(-n);
-}
-
-/**
- * Score entry for one hole of the active round.
- * @param {HTMLElement} el
- * @param {{number:number, U:object, onPrev?:Function, onNext?:Function, onChange?:Function, shotLogger?:(box:HTMLElement)=>void}} o
- */
-export function holeScore(el, o) {
-  const draw = () => {
-    const raw = rounds.active();
-    clear(el);
-    if (!raw) return;
-    const r = normRound(raw);
-    const hole = rounds.hole(r, o.number);
-    if (!hole) return;
-    hole.scores = hole.scores || {};
-    const save = () => {
-      // keep the hole marked done once I have a score
-      hole.done = r.mode === 'shots' ? hole.done : hole.scores[ME]?.strokes != null;
-      rounds.saveActive(r);
-      draw();
-      o.onChange?.();
-    };
-    const lenTxt = hole.lengthM ? ` · ${Math.round(o.U.d(hole.lengthM))} ${o.U.dl}` : '';
-    el.append(
-      h(
-        'div',
-        { class: 'row between' },
-        h('h3', { style: { margin: 0 } }, `Hole ${hole.number} · par ${hole.par}${hole.si ? ` · SI ${hole.si}` : ''}${lenTxt}`),
-        h('button', { class: 'btn small ghost', type: 'button', onclick: () => editHole(r, hole, draw) }, 'Edit'),
-      ),
-    );
-    const totals = cardTotals(r);
-    for (const p of r.players) {
-      const ph = playerPH(r, p);
-      const rec = received(r, hole, ph);
-      const mine = p.id === ME;
-      const tracked = mine && r.mode === 'shots';
-      const st = playerStrokes(r, hole, p.id);
-      const pts = st != null && ph != null ? stableford(st, hole.par, rec) : null;
-      const set = (v) => {
-        hole.scores[p.id] = { ...(hole.scores[p.id] || {}), strokes: v };
-        save();
-      };
-      const tot = totals.find((t) => t.player.id === p.id);
-      const head = h(
-        'div',
-        { class: 'row between' },
-        h('span', null, h('b', p.name), ' ', h('span', { class: 'dots', title: `${rec} shot${Math.abs(rec) === 1 ? '' : 's'} on this hole` }, dots(rec)), h('span', { class: 'small mute' }, ph == null ? '' : ` · plays off ${ph < 0 ? `+${-ph}` : ph}`)),
-        h('span', { class: 'small mute' }, r.format === 'stableford' && ph != null ? `Total ${tot.points} pts` : tot.gross != null && tot.holes ? `Total ${tot.gross} (${tot.toPar > 0 ? '+' : ''}${tot.toPar === 0 ? 'level' : tot.toPar})` : ''),
-      );
-      let control;
-      if (tracked) {
-        control = h('div', { class: 'score-line' }, h('span', { class: 'score-num num' }, st == null ? '–' : String(st)), h('span', { class: 'small mute' }, 'from your shots below'));
-      } else {
-        control = h(
-          'div',
-          { class: 'score-line' },
-          h('button', { class: 'sbtn', type: 'button', 'aria-label': `One fewer for ${p.name}`, onclick: () => set(st == null ? hole.par - 1 : Math.max(1, st - 1)) }, '−'),
-          h('span', { class: `score-num num ${st == null ? 'mute' : st < hole.par ? 'under' : st > hole.par ? 'over' : ''}`, 'aria-live': 'polite' }, st == null ? '–' : st === 0 ? 'P' : String(st)),
-          h('button', { class: 'sbtn', type: 'button', 'aria-label': `One more for ${p.name}`, onclick: () => set(st == null ? hole.par : st + 1) }, '+'),
-          h('span', { class: 'pts' }, pts == null ? '' : `${pts} pt${pts === 1 ? '' : 's'}`),
-          h('button', { class: 'btn small ghost', type: 'button', onclick: () => set(st === 0 ? null : 0), title: 'Picked up: no score on this hole' }, st === 0 ? 'Undo' : 'Pick up'),
-        );
-      }
-      const block = h('div', { class: 'player-score' }, head, control);
-      if (mine && !tracked) {
-        const m = hole.scores[ME] || {};
-        const setM = (patch) => {
-          hole.scores[ME] = { ...m, ...patch };
-          save();
-        };
-        block.append(
-          h(
-            'div',
-            { class: 'mine' },
-            h('div', { class: 'score-line small-line' }, h('span', { class: 'lab' }, 'Putts'), h('button', { class: 'sbtn sm', type: 'button', 'aria-label': 'One fewer putt', onclick: () => setM({ putts: Math.max(0, (m.putts ?? 2) - 1) }) }, '−'), h('span', { class: 'score-num sm num' }, m.putts == null ? '–' : String(m.putts)), h('button', { class: 'sbtn sm', type: 'button', 'aria-label': 'One more putt', onclick: () => setM({ putts: m.putts == null ? 2 : m.putts + 1 }) }, '+')),
-            hole.par >= 4
-              ? h('div', { class: 'score-line small-line' }, h('span', { class: 'lab' }, 'Tee shot'), segmented(`fw-${hole.number}`, [['left', '← Left'], ['hit', 'Fairway'], ['right', 'Right →']], m.fairway ?? null, (v) => setM({ fairway: m.fairway === v ? null : v }), { small: true, label: 'Fairway' }))
-              : null,
-            h(
-              'div',
-              { class: 'score-line small-line' },
-              h('span', { class: 'lab' }, 'Penalties'),
-              h('button', { class: 'sbtn sm', type: 'button', 'aria-label': 'One fewer penalty', onclick: () => setM({ penalties: Math.max(0, (m.penalties || 0) - 1) }) }, '−'),
-              h('span', { class: 'score-num sm num' }, String(m.penalties || 0)),
-              h('button', { class: 'sbtn sm', type: 'button', 'aria-label': 'One more penalty', onclick: () => setM({ penalties: (m.penalties || 0) + 1 }) }, '+'),
-            ),
-            h('div', { class: 'score-line small-line' }, h('button', { class: `btn small ${m.sand ? 'pri' : ''}`, type: 'button', 'aria-pressed': String(!!m.sand), onclick: () => setM({ sand: !m.sand }) }, m.sand ? 'Played from a greenside bunker ✓' : 'Played from a greenside bunker?')),
-          ),
-        );
-      }
-      el.append(block);
-    }
-    if (r.mode === 'shots' && o.shotLogger) {
-      const lb = h('div', { class: 'stack' });
-      el.append(lb);
-      o.shotLogger(lb);
-    }
-    el.append(
-      h(
-        'div',
-        { class: 'row between', style: { marginTop: '6px' } },
-        h('button', { class: 'btn small', type: 'button', disabled: !o.onPrev, onclick: () => o.onPrev?.() }, '‹ Prev'),
-        h('button', { class: 'btn small', type: 'button', onclick: () => cardSheet(normRound(rounds.active())) }, 'Card'),
-        h('button', { class: 'btn small pri', type: 'button', disabled: !o.onNext, onclick: () => o.onNext?.() }, 'Next ›'),
-      ),
-    );
-  };
-  draw();
-  return { redraw: draw };
-}
-
-function editHole(r, hole, redraw) {
+/** Par and stroke index for a hole of the active round (saved to the course for next time). */
+export function editHole(r, hole, redraw) {
   sheet(`Hole ${hole.number}`, (close) => {
     let par = hole.par;
     let si = hole.si || null;
@@ -301,7 +187,7 @@ export function cardSheet(raw) {
     const ph = playerPH(r, p);
     const rec = received(r, x, ph);
     const cls = st == null || st === 0 ? '' : st < x.par ? 'under' : st > x.par ? 'over' : '';
-    return h('td', { class: cls }, st == null ? '' : st === 0 ? 'P' : String(st), rec > 0 ? h('sup', dots(rec)) : null);
+    return h('td', { class: cls }, h('span', { class: `cs ${shapeOf(st, x.par)}` }, st == null ? '' : st === 0 ? 'P' : String(st)), rec > 0 ? h('sup', '•'.repeat(rec)) : null);
   };
   const ptsFor = (p, x) => {
     const st = playerStrokes(r, x, p.id);
@@ -376,11 +262,10 @@ export function cardSheet(raw) {
         ),
       ),
       h('div', { class: 'scroll' }, h('table', { class: 'card-table' }, h('thead', null, head), h('tbody', null, parRow, siRow, pRows.flat()))),
-      h('p', { class: 'hint' }, 'Dots are strokes received. P is a pick-up. Green: under par; red: over.'),
+      h('p', { class: 'hint' }, 'Circles: under par (two for an eagle). Squares: over par (two for double bogey or worse). Dots are strokes received; P is a pick-up.'),
       h('div', { class: 'row' }, h('button', { class: 'btn pri', type: 'button', onclick: share }, 'Share card')),
     ),
     { wide: true },
   );
 }
 
-export { myHole };

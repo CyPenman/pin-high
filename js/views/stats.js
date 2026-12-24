@@ -4,19 +4,18 @@ import * as store from '../lib/store.js';
 import * as rounds from '../lib/rounds.js';
 import { makeUnits } from '../lib/units.js';
 import { summary, roundSG, CATS } from '../lib/sg.js';
-import { logger, signed } from './roundlog.js';
-import { setupRound, holeScore, cardSheet, myIndexGuess } from './scorecard.js';
-import { normRound, myStats, indexHistory, cardTotals, myDifferential, ME } from '../lib/score.js';
+import { signed } from './parts.js';
+import { setupRound, cardSheet, myIndexGuess } from './scorecard.js';
+import { openRound } from './round.js';
+import { normRound, myStats, indexHistory, cardTotals, myDifferential, sgRound, hasSG, ME } from '../lib/score.js';
 import { fmtIndex } from '../lib/whs.js';
 
 export function render(root) {
   const U = makeUnits(store.settings().units);
   const act = rounds.active();
-  if (act && !act.courseId) return manualRound(root, U);
-
   const all = store.rounds().map(normRound);
   const st = myStats(all);
-  const sm = summary(all); // strokes gained, from rounds with shots
+  const sm = summary(all.map(sgRound)); // strokes gained, from rounds with tracked shots
   const hist = indexHistory(all);
   const guess = myIndexGuess();
   const hero = h('section', { class: 'hero' });
@@ -33,15 +32,15 @@ export function render(root) {
         'p',
         { class: 'sub' },
         !st.rounds
-          ? 'Score rounds for you and up to three partners, follow your handicap, and see your stats: fairways, greens, putts, scrambling. Log every shot as well and you get strokes gained.'
+          ? 'Score rounds for you and up to three partners, follow your handicap, and see your stats: fairways, greens, putts, scrambling. Track your shots as well (one tap by the ball) and you get strokes gained.'
           : guess.source === 'official'
             ? `Your official Handicap Index, from Settings.${lastIdx ? ` Pin High’s own estimate from your rounds: ${fmtIndex(lastIdx.index)}.` : ''}`
             : guess.source === 'estimate'
               ? `Pin High’s estimate from ${hist.length} rated round${hist.length > 1 ? 's' : ''}, worked out the World Handicap System way. Your official index comes from your club and England Golf.`
               : `${st.rounds} round${st.rounds > 1 ? 's' : ''} so far. Play three 18-hole rounds on a rated tee (course rating and slope) for a handicap estimate.`,
       ),
-      act ? h('div', { class: 'banner', style: { color: 'var(--ink)' } }, h('span', `Round in progress at ${act.courseName}.`), h('a', { class: 'btn small pri', href: '#course' }, 'Continue')) : null,
-      h('div', { class: 'row' }, h('a', { class: 'btn flag', href: '#course' }, 'Play a round'), h('button', { class: 'btn ghost', style: { color: 'var(--deep-ink)', borderColor: 'rgba(255,255,255,.3)' }, onclick: () => setupRound({ onStart: rerender }) }, 'Score a round by hand')),
+      act ? h('div', { class: 'banner', style: { color: 'var(--ink)' } }, h('span', `Round in progress at ${act.courseName}.`), h('a', { class: 'btn small pri', href: '#round' }, 'Continue')) : null,
+      h('div', { class: 'row' }, h('a', { class: 'btn flag', href: '#course' }, 'Play a round'), h('button', { class: 'btn ghost', style: { color: 'var(--deep-ink)', borderColor: 'rgba(255,255,255,.3)' }, onclick: () => setupRound({ onStart: openRound }) }, 'Score a round by hand')),
     ),
   );
 
@@ -72,7 +71,7 @@ export function render(root) {
               return h('div', { class: 'sgbar' }, h('span', label), h('div', { class: 'track' }, h('i', { class: 'zero' }), h('span', { class: v < 0 ? 'neg' : 'pos', style: v < 0 ? { right: '50%', width: `${w}%` } : { left: '50%', width: `${w}%` } })), h('span', { class: 'v' }, signed(v)));
             }),
           ),
-          h('p', { class: 'hint' }, `Per 18 holes against PGA Tour averages, from ${sm.rounds} round${sm.rounds > 1 ? 's' : ''} logged shot by shot. Off the tee is drives on par 4s and 5s; around the green is anything within 50 yards that is not a putt.`),
+          h('p', { class: 'hint' }, `Per 18 holes against PGA Tour averages, from ${sm.rounds} round${sm.rounds > 1 ? 's' : ''} with tracked shots. Off the tee is drives on par 4s and 5s; around the green is anything within 50 yards that is not a putt.`),
         ),
         trendCard(sm),
       ),
@@ -229,12 +228,12 @@ function prioritiesCard(sm) {
               'div',
               { class: 'p', style: { background: 'var(--bg)' } },
               h('h3', `${i + 1}. ${p.label}`, h('span', { class: 'num' }, `${signed(p.perRound)} / round`)),
-              h('p', { class: 'small mute' }, `${p.shots} shots logged, ${signed(p.perShot)} each against the tour.`),
+              h('p', { class: 'small mute' }, `${p.shots} shots tracked, ${signed(p.perShot)} each against the tour.`),
               h('p', p.drill),
             ),
           ),
         )
-      : h('p', { class: 'small' }, 'Not enough shots logged yet to call it. Play a couple more rounds.'),
+      : h('p', { class: 'small' }, 'Not enough shots tracked yet to call it. Play a couple more rounds.'),
     h('p', { class: 'hint' }, 'Ranked by strokes lost per round, so a shot you play often and lose a little on can outrank a rare disaster.'),
   );
 }
@@ -243,8 +242,7 @@ function roundsCard(all, U, rerender) {
   const box = h('div', { class: 'list' });
   for (const r of all.slice().sort((a, b) => b.date.localeCompare(a.date))) {
     const me = cardTotals(r).find((t) => t.player.id === ME);
-    const hasShots = r.mode === 'shots' && r.holes.some((x) => x.shots && x.shots.length);
-    const sg = hasShots ? roundSG(r) : null;
+    const sg = hasSG(r) ? roundSG(sgRound(r)) : null;
     const others = r.players.length > 1 ? ` · with ${r.players.slice(1).map((p) => p.name).join(', ')}` : '';
     box.append(
       h(
@@ -269,8 +267,7 @@ function detail(r, U, rerender) {
   const me = cardTotals(r).find((t) => t.player.id === ME);
   const st = myStats([r]);
   const d = myDifferential(r);
-  const hasShots = r.mode === 'shots' && r.holes.some((x) => x.shots && x.shots.length);
-  const sg = hasShots ? roundSG(r) : null;
+  const sg = hasSG(r) ? roundSG(sgRound(r)) : null;
   sheet(
     r.courseName,
     (close) =>
@@ -310,80 +307,4 @@ function detail(r, U, rerender) {
       ),
     { wide: true },
   );
-}
-
-// ---- entering a round by hand (no course map) ----
-function manualRound(root, U) {
-  const act = rounds.active();
-  let n = act.holes.find((x) => !x.done)?.number || act.holes[0].number;
-  const bar = h('div', { class: 'hole-bar' });
-  const box = h('div', { class: 'card stack' });
-  root.append(
-    h('section', { class: 'hero' }, h('div', { class: 'wrap stack', style: { paddingTop: '10px' } }, h('h1', act.courseName), h('p', { class: 'sub' }, 'Scoring without a course map. Tap Edit on a hole to set its par and stroke index.'), bar)),
-    h(
-      'div',
-      { class: 'wrap section stack' },
-      box,
-      h(
-        'div',
-        { class: 'row' },
-        h(
-          'button',
-          {
-            class: 'btn pri',
-            onclick: async () => {
-              if (!(await ask('Finish round', 'Save this round to your rounds and stats?', 'Finish'))) return;
-              rounds.finish();
-              location.reload();
-            },
-          },
-          'Finish and save',
-        ),
-        h(
-          'button',
-          {
-            class: 'btn ghost',
-            onclick: async () => {
-              if (await ask('Abandon', 'Throw this round away?', 'Abandon')) {
-                rounds.abandon();
-                location.reload();
-              }
-            },
-          },
-          'Abandon',
-        ),
-      ),
-    ),
-  );
-  const drawBar = () => {
-    clear(bar);
-    for (const x of rounds.active().holes) bar.append(h('button', { 'aria-current': String(x.number === n), class: x.done ? 'done' : '', 'aria-label': `Hole ${x.number}`, onclick: () => ((n = x.number), draw()) }, String(x.number)));
-    bar.querySelector('[aria-current=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-  };
-  const draw = () => {
-    const holes = rounds.active().holes;
-    const i = holes.findIndex((x) => x.number === n);
-    drawBar();
-    const sc = holeScore(box, {
-      number: n,
-      U,
-      onPrev: i > 0 ? () => ((n = holes[i - 1].number), draw()) : null,
-      onNext: i < holes.length - 1 ? () => ((n = holes[i + 1].number), draw()) : null,
-      onChange: drawBar,
-      shotLogger: (lb) =>
-        logger(lb, {
-          number: n,
-          U,
-          onHoled: () => {
-            if (i < holes.length - 1) n = holes[i + 1].number;
-            draw();
-          },
-          onChange: () => {
-            drawBar();
-            sc.redraw();
-          },
-        }),
-    });
-  };
-  draw();
 }

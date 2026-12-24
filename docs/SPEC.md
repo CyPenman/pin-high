@@ -205,7 +205,7 @@ A small made-up course (`js/lib/demo.js`) in Overpass's own format lets the cour
 - Practice priorities split those into 13 shot types (approaches by distance band, chips vs bunker shots, putts by length) and rank them by strokes lost per 18 holes, each with a drill.
 - Classic stats ride along: score, putts, greens in regulation, fairways hit, three-putts.
 
-Logging on the course takes one tap per stroke: the lie, the distance (GPS fills it in), then **Hit it**, **Putt missed** or **Holed it**. A penalty stroke attaches to the shot that caused it.
+Tracking on the course takes one tap per stroke off the green (see section 10a); putts are a count plus the first putt's length. A penalty stroke attaches to the shot that caused it.
 
 Three sample rounds (`rounds.sampleRound`, about a 12-handicap profile: averaging roughly 84 on a par 72, 33 putts, 6 greens) let the analysis be explored before playing.
 
@@ -223,7 +223,7 @@ Decisions:
 
 | Question | Decision | Why |
 |---|---|---|
-| Two ways to score | **Scores only** (strokes, putts, fairway, bunker, penalties) or **Every shot** (strokes gained) | Most golfers won't log every stroke every round; both feed the same stats. |
+| Two ways to score | **Scorecard** (strokes, putts, fairway, bunker, penalties) or **Track shots** (also each stroke's GPS position, for strokes gained) | Most golfers won't log every stroke every round; both feed the same stats. |
 | Official handicap | **Estimate only, labelled as such**; the official index can be entered | The official index comes from the national body (England Golf's My EG), which also applies the playing-conditions calculation and caps that need everyone's scores. |
 | Handicap rules | Course Handicap = Index × Slope/113 + (Course Rating − Par); Playing Handicap = 95% (unrounded Course Handicap) for Stableford and medal; net double bogey for adjusted scores; Rule 5.2a table for fewer than 20 differentials; 18-hole rounds only | Rules of Handicapping (2024) and England Golf's guidance. Checked against England Golf's worked examples in the tests. |
 | Course card data | **From OpenStreetMap** (`par`, `handicap` tags on holes), **corrected by the player** and remembered per course; tees with rating and slope added once from the scorecard | OSM rarely has ratings and sometimes lacks stroke indexes. |
@@ -234,14 +234,31 @@ Decisions:
 
 Not built (they need a server, which Pin High deliberately doesn't have): live leaderboards with friends, social feeds, club competitions and official score submission.
 
+## 10a. Version 3: scoring like a scorecard app
+
+Feedback from the first rounds: scoring sat under the map, each tap redrew the screen and jumped the page to the top, and logging every stroke (lie, distance, **Hit it**) was too much on the course. Asked to make it much closer to The Grint and as simple as possible.
+
+| Question | Decision | Why |
+|---|---|---|
+| Where scoring lives | **Its own round screen** (`#round`), with the app's tabs hidden and a fixed bar for previous hole, **Map** and next hole; a docked bar on every other screen leads back | Scoring is the job during a round; the map is a tap away rather than in the way. |
+| Entering a score | **One tap** on a row of six numbers from par − 2 to par + 3, with par marked; **…** for anything else, a pick-up or clearing it; the same row for every player | The common scores take one tap with no keyboard; four players fit on a 360 px phone. |
+| Your stats | Putts 0–3 and 4+, tee shot ← / Fairway / →, penalties, greenside bunker; GIR worked out from score and putts | The stats The Grint's simple mode keeps, each a single row of buttons. |
+| No page jumps | Each tap repaints only the scoring parts, in place; the hole strip scrolls itself sideways only (`scrollIntoView` was what dragged the page up); the scroll position is held across each change. The test driver taps eight controls with the page scrolled down and fails if it moves a pixel | The bug the player reported. |
+| Changing hole | Swipe left or right, tap the strip, or the bar; the new hole slides in from the side and the page returns to its top | A new hole starts at the hole's numbers. |
+| The card on screen | The hole strip shows your score in classic marks (circle birdie, double circle eagle, square bogey, double square double bogey) with Out and In; the full card uses the same marks | Readable at a glance, like a paper card. |
+| Shot tracking | **Hitting from here**: one tap by the ball records the GPS position, the distance to the flag, the lie from the course map, a club guess and the weather; the second shot's position decides fairway hit or missed left or right. Putts are a count and the first putt's length (3, 6, 10, 15, 25, 40+ ft), not one tap each | One tap per full shot is about what golfers will do; pacing every putt is not. |
+| What the record is | The **scorecard is the record** (version 3 rounds). Tracked shots are added to it: the score fills itself in from shots + putts + penalties until set by hand, and a hole whose shots don't add up still scores normally but is left out of strokes gained, with a note saying why | A forgotten tap never costs a score. |
+| Strokes gained from putts | The first putt is at the length entered; later putts get a typical leave. A hole's putting strokes gained is E(first putt) − putts whatever the later lengths, so totals are exact and only the split between short-putt buckets is estimated | Telescoping sums. |
+| Rounds already started | An unfinished round from the previous version is converted when opened: strokes and putts to the card, strokes off the green to tracked shots | Nothing lost mid-round. |
+
 ## 11. Data and privacy
 
 Everything is in the browser's localStorage on the phone: settings, bag, rounds (with partners' names and indexes as you typed them), the round in progress, saved courses and their card corrections, the last forecast. There is no server of our own. Network requests go only to Open-Meteo (forecast, terrain heights, place search) and Overpass (course data), and carry nothing but map coordinates or a place name. A backup file can be saved and restored from Settings.
 
 ## 12. Testing
 
-- `node --test tests/*.test.mjs`: 49 unit tests covering air density, the wind profile, the fit to TrackMan, time-step independence, club fitting, plays-like (reference conditions, wind, slope, temperature, altitude, crosswind, gusts), published wind studies, geometry (distance, bearing, green depths, hazards), OSM parsing (multipolygons, flipped holes, numbering, storage round trip, the bounding-box fallback, a server timeout), weather parsing, the best-time-to-play window, and strokes gained (baseline values, telescoping totals, penalties, categories, round stats, sample rounds); WHS (course and playing handicap against England Golf's example, strokes received including plus handicaps and nine holes, net double bogey, adjusted gross, differentials, the index table); scorecards (Stableford totals, nine-hole allocation, statistics, first-version rounds still loading); smart distances (what is measured, headwind normalisation, mishits, suggestions); and that every app script parses.
-- `tools/drive.mjs` drives every screen in Chromium at phone size with Open-Meteo and Overpass answered from fixtures in their own response formats: live weather, a course search, a hole map, logging and finishing a hole, the rounds analysis, Learn and Settings. It fails on any page error.
+- `node --test tests/*.test.mjs`: 57 unit tests covering air density, the wind profile, the fit to TrackMan, time-step independence, club fitting, plays-like (reference conditions, wind, slope, temperature, altitude, crosswind, gusts), published wind studies, geometry (distance, bearing, green depths, hazards), OSM parsing (multipolygons, flipped holes, numbering, storage round trip, the bounding-box fallback, a server timeout), weather parsing, the best-time-to-play window, and strokes gained (baseline values, telescoping totals, penalties, categories, round stats, sample rounds); WHS (course and playing handicap against England Golf's example, strokes received including plus handicaps and nine holes, net double bogey, adjusted gross, differentials, the index table); scorecards (Stableford totals, nine-hole allocation, statistics, first-version rounds still loading); smart distances (what is measured, headwind normalisation, mishits, suggestions); shot tracking (putts added for strokes gained, holes that don't add up, penalties on the right shot, lie from the map, fairway side, upgrading a round in progress); and that every app script parses.
+- `tools/drive.mjs` drives every screen in Chromium at phone size with Open-Meteo and Overpass answered from fixtures in their own response formats: live weather, a course search, a hole map, a tracked round with a partner (tee shot and approach marked by GPS, putts, the score filling itself in, fairway found from GPS), the page holding still through eight taps with the page scrolled down, the card, the map and back, finishing, a scorecard-only round with a pick-up, the rounds analysis, Learn and Settings. It fails on any page error or any of those checks.
 - `tools/audit-phone.mjs` runs every screen and state as a Samsung Galaxy S23 (360 × 780 CSS pixels), upright and sideways, and fails if a number box is clipped, anything runs off the screen or the page scrolls sideways. It caught the first version's club carry boxes, squeezed to 9 px in portrait.
 - Checked at 320, 360 and 412 px (phones), 1280 px (desktop), light and dark, and offline (service worker) with the network cut.
 - **Not yet checked against the live services.** The build sandbox could not reach Open-Meteo or Overpass, so those integrations are tested against fixtures in the services' documented response formats. The first real course search is the moment to watch.

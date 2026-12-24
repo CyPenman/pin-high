@@ -1,7 +1,7 @@
 // Scorecards: the round model (players, tee, format), each player's hole scores, Stableford
 // and net results, and Grint-style statistics across rounds.
 import { strokesReceived, playingHandicap, courseHandicap, courseHandicapRaw, stableford, adjustedGross, differential, handicapIndex } from './whs.js';
-import { YD } from './flight.js';
+import { YD, FT } from './flight.js';
 
 export const ME = 'me';
 
@@ -11,7 +11,7 @@ export const ME = 'me';
  */
 export function normRound(r) {
   if (!r) return r;
-  if (r.v === 2) return r;
+  if (r.v >= 2) return r;
   const anyShots = (r.holes || []).some((x) => x.shots && x.shots.length);
   return {
     ...r,
@@ -69,7 +69,7 @@ export function playerCH(r, p) {
  * @returns {{strokes:number|null, putts:number|null, fairway:string|null, gir:boolean|null, penalties:number, sand:boolean|null}}
  */
 export function myHole(r, hole) {
-  if (r.mode === 'shots' && hole.shots && hole.shots.length) {
+  if ((r.v || 1) < 3 && r.mode === 'shots' && hole.shots && hole.shots.length) {
     const shots = hole.shots;
     const pen = shots.reduce((a, s) => a + (s.penalty || 0), 0);
     const strokes = hole.done ? shots.length + pen : null;
@@ -87,6 +87,60 @@ export function myHole(r, hole) {
   const putts = s.putts ?? null;
   const gir = strokes && putts != null ? strokes - putts <= hole.par - 2 : null;
   return { strokes, putts, fairway: hole.par >= 4 ? s.fairway ?? null : null, gir, penalties: s.penalties || 0, sand: s.sand ?? null };
+}
+
+/**
+ * Version 3 rounds keep the scorecard (strokes, putts, fairway, penalties, bunker) as the
+ * record, and in shot-tracking mode add hole.marks: one per stroke played off the green,
+ * each with where it was played from (lie, distance to the hole, GPS position, club).
+ * Strokes the marks and putts account for: marks + putts + penalties.
+ */
+export function trackedStrokes(hole) {
+  const m = hole.scores?.[ME] || {};
+  const marks = hole.marks || [];
+  if (!marks.length || m.putts == null) return null;
+  return marks.length + m.putts + (m.penalties || 0);
+}
+
+/** Lengths of the putts after the first, which nobody paces out: a typical leave. */
+function nextPutt(ft) {
+  return Math.max(1, Math.min(8, ft * 0.12 + 1));
+}
+
+/**
+ * The hole as a strokes-gained shot list ({lie, distM, penalty}, one per stroke, holed after
+ * the last), or null if the record is incomplete: shots not all marked, putts or the first
+ * putt's length missing, or a pick-up. Old rounds already store this list as hole.shots.
+ */
+export function sgShots(r, hole) {
+  if ((r.v || 1) < 3) return hole.shots && hole.shots.length ? hole.shots : null;
+  const marks = hole.marks || [];
+  const m = hole.scores?.[ME] || {};
+  if (!marks.length || !m.strokes || m.putts == null) return null;
+  if (trackedStrokes(hole) !== m.strokes) return null;
+  if (m.putts > 0 && !(m.firstPutt > 0)) return null;
+  const shots = marks.map((s) => ({ ...s, penalty: s.penalty || 0 }));
+  const extra = (m.penalties || 0) - shots.reduce((a, s) => a + s.penalty, 0);
+  if (extra > 0) shots[shots.length - 1].penalty += extra;
+  let ft = m.firstPutt;
+  for (let i = 0; i < m.putts; i++) {
+    shots.push({ lie: 'green', distM: ft * FT, est: i > 0 });
+    ft = nextPutt(ft);
+  }
+  return shots;
+}
+
+/** The round with every hole's strokes-gained shot list in hole.shots (empty if incomplete). */
+export function sgRound(r) {
+  const n = normRound(r);
+  if ((n.v || 1) < 3) return n;
+  return { ...n, holes: n.holes.map((x) => ({ ...x, shots: sgShots(n, x) || [] })) };
+}
+
+/** Whether any hole of the round can be scored for strokes gained. */
+export function hasSG(r) {
+  const n = normRound(r);
+  return n.mode === 'shots' && n.holes.some((x) => sgShots(n, x));
 }
 
 /** A player's strokes on a hole: a number, 0 for a pick-up, or null if not entered. */

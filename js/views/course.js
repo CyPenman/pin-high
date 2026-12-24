@@ -8,31 +8,15 @@ import { makeUnits } from '../lib/units.js';
 import { findCourses, loadCourse, parseCourse, pack, unpack, holeTarget, holeBearing, nearestHole, blankHoles } from '../lib/osm.js';
 import { demoCourseResponse, DEMO_ENTRY } from '../lib/demo.js';
 import { distance, bearing, projector, greenDepths, hazardAlong, pointInPolygon, distanceToPolygon, centroid } from '../lib/geo.js';
-import { geocode, elevations } from '../lib/weather.js';
-import { watchPosition, getPosition, wakeLock } from '../lib/sensors.js';
+import { geocode } from '../lib/weather.js';
+import { elevationOf, cachedElevation } from '../lib/elev.js';
+import { watchPosition, getPosition } from '../lib/sensors.js';
 import { playsLike } from '../lib/playslike.js';
 import { YD } from '../lib/flight.js';
 import { landsText, aimText, effectChip } from './parts.js';
-import { logger } from './roundlog.js';
-import { setupRound, holeScore } from './scorecard.js';
-
-const elevCache = new Map();
-const ekey = (p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
-
-let elevFailedAt = 0;
-async function elevationOf(points) {
-  const need = points.filter((p) => !elevCache.has(ekey(p)));
-  // after a failure (no signal), wait a minute before asking again
-  if (need.length && Date.now() - elevFailedAt > 60000) {
-    try {
-      const z = await elevations(need.slice(0, 100));
-      need.slice(0, 100).forEach((p, i) => elevCache.set(ekey(p), z[i]));
-    } catch {
-      elevFailedAt = Date.now(); // offline: no slope for now
-    }
-  }
-  return points.map((p) => elevCache.get(ekey(p)) ?? null);
-}
+import { setupRound } from './scorecard.js';
+import { openRound } from './round.js';
+import { playerStrokes, ME } from '../lib/score.js';
 
 export function render(root) {
   const U = makeUnits(store.settings().units);
@@ -252,7 +236,6 @@ function holeView(root, course, holeNo, U) {
   let manualBall = null; // placed by tapping
   let layup = null; // tapped target point
   let tapMode = 'target';
-  let wake = null;
   const pins = store.get(`pins.${course.id}`, {}); // pin positions this round, by hole
   const view = { z: 1, tx: 0, ty: 0 }; // map zoom and pan on top of the fitted hole
   const mapCard = h('div', { class: 'card stack' });
@@ -317,7 +300,6 @@ function holeView(root, course, holeNo, U) {
   const mapNote = h('p', { class: 'small mute' });
   const hazBox = h('div', { class: 'haz' });
   const logBox = h('div', { class: 'card stack' });
-  const roundBtns = h('div', { class: 'row' });
 
   root.append(
     h(
@@ -352,16 +334,19 @@ function holeView(root, course, holeNo, U) {
     h(
       'div',
       { class: 'wrap section stack' },
-      h('div', { class: 'grid2' }, h('div', { class: 'stack' }, h('div', { class: 'mapbox' }, svg, zoomBtns), h('div', { class: 'row between' }, segmented('tap', [['target', 'Tap: target'], ['ball', 'Tap: my ball']], tapMode, (v) => (tapMode = v), { small: true, label: 'What a tap on the map sets' }), h('button', { class: 'btn small', onclick: () => ((layup = null), (manualBall = null), update()) }, 'Clear')), mapNote, mapCard), h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', 'Hazards on your line'), hazBox), logBox, roundBtns)),
+      h('div', { class: 'grid2' }, h('div', { class: 'stack' }, h('div', { class: 'mapbox' }, svg, zoomBtns), h('div', { class: 'row between' }, segmented('tap', [['target', 'Tap: target'], ['ball', 'Tap: my ball']], tapMode, (v) => (tapMode = v), { small: true, label: 'What a tap on the map sets' }), h('button', { class: 'btn small', onclick: () => ((layup = null), (manualBall = null), update()) }, 'Clear')), mapNote, mapCard), h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', 'Hazards on your line'), hazBox), logBox)),
       h('p', { class: 'legend-free' }, 'Map data © OpenStreetMap contributors. Heights from Open-Meteo’s terrain model (90 m), so the slope figure is a guide.'),
     ),
   );
 
   function drawHoleBar() {
+    const sl = holeBar.scrollLeft;
     clear(holeBar);
     const act = rounds.active();
+    const mine = act && act.courseId === course.id ? act : null;
     for (const x of course.holes) {
-      const done = act && act.courseId === course.id && rounds.hole(act, x.number)?.done;
+      const rh = mine ? rounds.hole(mine, x.number) : null;
+      const done = rh && playerStrokes(mine, rh, ME) != null;
       holeBar.append(
         h(
           'button',
@@ -376,7 +361,12 @@ function holeView(root, course, holeNo, U) {
         ),
       );
     }
-    holeBar.querySelector('[aria-current=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    holeBar.scrollLeft = sl;
+    // bring the current hole into view sideways only: never scroll the page
+    requestAnimationFrame(() => {
+      const c = holeBar.querySelector('[aria-current=true]');
+      if (c) holeBar.scrollTo({ left: Math.max(0, c.offsetLeft - (holeBar.clientWidth - c.offsetWidth) / 2), behavior: 'smooth' });
+    });
   }
 
   function goHole(n) {
@@ -387,6 +377,11 @@ function holeView(root, course, holeNo, U) {
     view.tx = 0;
     view.ty = 0;
     store.set('courseView', { courseId: course.id, hole: hole.number });
+    const act = rounds.active();
+    if (act && act.courseId === course.id && act.current !== hole.number && rounds.hole(act, hole.number)) {
+      act.current = hole.number; // the scorecard follows the map
+      rounds.saveActive(act);
+    }
     drawHoleBar();
     drawLogger();
     update();
@@ -665,7 +660,7 @@ function holeView(root, course, holeNo, U) {
     // plays like to the flag
     const toward = layup || t.aim;
     const dist = distance(pos, toward);
-    const [zb, zt] = [elevCache.get(ekey(pos)), elevCache.get(ekey(toward))];
+    const [zb, zt] = [cachedElevation(pos), cachedElevation(toward)];
     const elevM = zb != null && zt != null ? zt - zb : 0;
     const c = cond.current();
     const res = playsLike(store.fitted(), c, { distanceM: dist, elevM, bearingDeg: bearing(pos, toward) }, { windScale: store.settings().exposure });
@@ -730,96 +725,42 @@ function holeView(root, course, holeNo, U) {
   }
 
   // ---------- round ----------
-  let log = null;
   function drawLogger() {
     const act = rounds.active();
     clear(logBox);
-    clear(roundBtns);
-    if (!act || act.courseId !== course.id) {
+    if (act && act.courseId === course.id) {
+      const rh = rounds.hole(act, hole.number);
+      const st = rh ? playerStrokes(act, rh, ME) : null;
       logBox.append(
-        h('h3', 'Play a round'),
-        h('p', { class: 'small' }, 'A scorecard for you and up to three partners, with Stableford points and shots given by stroke index. Or log every shot for strokes gained and smart club distances.'),
-        h(
-          'button',
-          {
-            class: 'btn pri',
-            onclick: async () => {
-              if (act && !(await ask('Round in progress', `You have an unfinished round at ${act.courseName}. Save it and start here?`, 'Start new'))) return;
-              if (act) rounds.finish();
-              setupRound({
-                course,
-                onStart: async () => {
-                  wake = await wakeLock();
-                  drawLogger();
-                  drawHoleBar();
-                },
-              });
-            },
-          },
-          'Start a round here',
-        ),
+        h('h3', 'Round in progress'),
+        h('p', { class: 'small' }, rh ? (st != null ? `You scored ${st === 0 ? 'a pick-up' : st} here.` : 'Score this hole on the scorecard.') : 'This hole isn’t part of your round.'),
+        h('button', { class: 'btn flag', type: 'button', onclick: () => openRound() }, rh ? `Scorecard: hole ${hole.number}` : 'Scorecard'),
       );
       return;
     }
-    const i = course.holes.indexOf(hole);
-    const sc = holeScore(logBox, {
-      number: hole.number,
-      U,
-      onPrev: i > 0 ? () => goHole(course.holes[i - 1].number) : null,
-      onNext: i < course.holes.length - 1 ? () => goHole(course.holes[i + 1].number) : null,
-      onChange: () => drawHoleBar(),
-      shotLogger: (box) => {
-        log = logger(box, {
-          number: hole.number,
-          U,
-          autoDistM: () => {
-            if (!ready(hole)) return null;
-            const bp = ballPos();
-            if ((bp.src === 'tee' || bp.src === 'elsewhere') && rounds.hole(rounds.active(), hole.number)?.shots.length) return null;
-            return distance(bp.p, target().aim);
-          },
-          position: () => {
-            if (!ready(hole)) return player && (player.acc ?? 99) < 15 ? { lat: player.lat, lon: player.lon, acc: player.acc } : null;
-            const bp = ballPos();
-            return bp.src === 'gps' ? { lat: bp.p.lat, lon: bp.p.lon, acc: player?.acc ?? null } : null;
-          },
-          onHoled: () => {
-            if (i < course.holes.length - 1) goHole(course.holes[i + 1].number);
-            else toast('Last hole done: finish the round below');
-          },
-          onChange: () => {
-            drawHoleBar();
-            sc.redraw();
-          },
-        });
-      },
-    });
-    roundBtns.append(
+    logBox.append(
+      h('h3', 'Play a round'),
+      h('p', { class: 'small' }, 'A scorecard for you and up to three partners, with Stableford points and shots given by stroke index. Track your shots too for strokes gained and smart club distances.'),
       h(
         'button',
         {
           class: 'btn pri',
           onclick: async () => {
-            if (!(await ask('Finish round', 'Save this round to your rounds and stats?', 'Finish'))) return;
-            rounds.finish();
-            store.set(`pins.${course.id}`, {});
-            location.hash = '#stats';
+            if (act && !(await ask('Round in progress', `You have an unfinished round at ${act.courseName}. Save it and start here?`, 'Start new'))) return;
+            if (act) rounds.finish();
+            setupRound({
+              course,
+              onStart: (r) => {
+                if (rounds.hole(r, hole.number)) {
+                  r.current = hole.number;
+                  rounds.saveActive(r);
+                }
+                openRound();
+              },
+            });
           },
         },
-        'Finish round',
-      ),
-      h(
-        'button',
-        {
-          class: 'btn ghost',
-          onclick: async () => {
-            if (!(await ask('Abandon round', 'Throw this round away without saving it?', 'Abandon'))) return;
-            rounds.abandon();
-            drawLogger();
-            drawHoleBar();
-          },
-        },
-        'Abandon',
+        'Start a round here',
       ),
     );
   }
@@ -849,6 +790,5 @@ function holeView(root, course, holeNo, U) {
     stopGps();
     ro.disconnect();
     off();
-    wake?.release?.();
   };
 }

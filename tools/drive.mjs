@@ -79,10 +79,12 @@ await page.waitForTimeout(1500);
 await shot('08-course-hole1');
 await page.evaluate(() => window.scrollTo(0, 560));
 await shot('09-course-map');
-// start a round and log a couple of strokes
+// start a round tracking shots, with a partner, standing on the first tee
+const tee1 = pr.ll([0, 3]);
+await ctx.setGeolocation({ latitude: tee1.lat, longitude: tee1.lon, accuracy: 4 });
 await page.click('text=Start a round here');
 await page.waitForSelector('.sheet');
-await page.click('.sheet button[role=radio]:has-text("Every shot")');
+await page.click('.sheet button[role=radio]:has-text("Track shots")');
 await page.click('.sheet button:has-text("Add a player")');
 await page.fill('#pl-name-1', 'Sam');
 await page.fill('#pl-index-1', '6.4');
@@ -91,31 +93,58 @@ await page.fill('#pl-index-0', '14.2');
 await page.press('#pl-index-0', 'Tab');
 await shot('09b-round-setup');
 await page.click('.sheet button:has-text("Start round")');
-await page.waitForSelector('.player-score');
-await page.click('button[aria-label="One more for Sam"]');
-await page.click('button[aria-label="One more for Sam"]');
-await page.evaluate(() => window.scrollTo(0, 1300));
-await shot('10-round-logger');
-// log hole 1: drive, approach, two putts
-await page.click('button:has-text("Hit it")');
-await page.click('.lies button:has-text("Green")');
-await page.fill('#log-d-1', '24');
-await page.press('#log-d-1', 'Enter');
-await page.click('button:has-text("Putt missed")');
-await page.click('button:has-text("Holed it")');
-await page.waitForSelector('text=Holed in 3');
-await shot('10b-hole-logged');
-await page.click('.player-score + .row button:has-text("Card"), button:has-text("Card")');
+await page.waitForSelector('.rd-nums');
+await page.waitForTimeout(1500);
+await shot('10-round-hole1');
+// tee shot by GPS, walk to the ball, second shot by GPS, then two putts from 15 ft
+await page.click('.rd-mark');
+await ctx.setGeolocation({ latitude: here.lat, longitude: here.lon, accuracy: 4 });
+await page.waitForTimeout(1500);
+await page.click('.rd-mark');
+const row = (label) => `.rd-row:has(.rd-lab:has-text("${label}"))`;
+await page.click(`${row('Putts')} button:text-is("2")`);
+await page.click(`${row('First putt')} button:text-is("15")`);
+const myScore = await page.locator('.rd-pl').first().locator('.rd-nums button[aria-checked=true]').innerText();
+if (myScore.trim() !== '4') errors.push(`tracked score should be 4 (2 shots + 2 putts), got ${myScore}`);
+const fw = await page.locator(`${row('Tee shot')} button[aria-checked=true]`).innerText();
+if (fw.trim() !== 'Fairway') errors.push(`tee shot result from GPS should be Fairway, got ${fw}`);
+// nothing on the page moves while scoring: scroll down, tap things, check the scroll
+await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+for (const sel of [
+  `.rd-pl >> nth=1 >> .rd-nums button:text-is("5")`,
+  `${row('Penalties')} .rd-tog`,
+  `${row('Penalties')} button[aria-label="One more penalty"]`,
+  `${row('Penalties')} button[aria-label="One fewer penalty"]`,
+  `${row('Tee shot')} button[aria-label="Missed left"]`,
+  `${row('Tee shot')} button:text-is("Fairway")`,
+  `${row('Putts')} button:text-is("3")`,
+  `${row('Putts')} button:text-is("2")`,
+]) {
+  const y0 = await page.evaluate(() => window.scrollY);
+  await page.click(sel);
+  await page.waitForTimeout(150);
+  const y1 = await page.evaluate(() => window.scrollY);
+  if (Math.abs(y1 - y0) > 1) errors.push(`page moved ${y0}→${y1} after tapping ${sel}`);
+}
+await page.click(`${row('Tee shot')} button:text-is("Fairway")`).catch(() => {});
+await shot('10b-hole-tracked');
+await page.click('.rd-line button:has-text("Card")');
 await page.waitForSelector('.card-table');
 await shot('10c-card');
 await page.click('.sheet .icon-btn[aria-label="Close"]');
 await page.waitForTimeout(300);
-await page.click('button:has-text("Next hole")');
-await page.waitForSelector('h2:has-text("Hole 2")');
-await page.click('.hole-bar button[aria-label="Hole 3"]');
+await page.click('.rd-foot button:has-text("Hole 2")');
+await page.waitForSelector('.rd-hno:has-text("Hole 2")');
+await page.click('.rd-pl >> nth=0 >> .rd-nums button:text-is("3")');
+await page.click('.rd-chip[aria-label^="Hole 3"]');
+await page.waitForSelector('.rd-hno:has-text("Hole 3")');
+await shot('10d-round-hole3');
+// over to the map for this hole, then back by the round button
+await page.click('.rd-foot button:has-text("Map")');
+await page.waitForSelector('.holemap');
 await page.waitForTimeout(800);
-await page.evaluate(() => window.scrollTo(0, 0));
 await shot('11-course-hole3');
+if (!(await page.locator('#round-pill').count())) errors.push('no round button on the map screen');
 // zoom to the green and back, and wheel-zoom
 await page.click('button[aria-label="Zoom to the green"]');
 await page.evaluate(() => document.querySelector('.mapbox').scrollIntoView());
@@ -125,10 +154,14 @@ const box = await page.locator('.holemap').boundingBox();
 await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
 await page.mouse.wheel(0, -400);
 await page.waitForTimeout(200);
-
-// finish the round from the course screen
-await page.click('button:has-text("Finish round")');
-await page.click('.sheet button:has-text("Finish")');
+await page.click('#round-pill');
+await page.waitForSelector('.rd-hno:has-text("Hole 3")');
+// finish the round
+await page.click('.rd-line button[aria-label="Round options"]');
+await page.click('.sheet button:has-text("Finish round")');
+await page.waitForSelector('.sheet button:has-text("Save round")');
+await shot('11c-finish');
+await page.click('.sheet button:has-text("Save round")');
 await page.waitForSelector('text=Seaward Links');
 await shot('12-stats-one-round');
 // a course that isn't on the map: add it, map hole 1 by standing on the tee and the green
@@ -150,27 +183,29 @@ await page.click('button:has-text("Green is here")');
 await page.waitForSelector('button[aria-label="Zoom to the green"]');
 await page.evaluate(() => window.scrollTo(0, 0));
 await shot('12d-own-hole-mapped');
-// a scores-only round with a partner
+// a scorecard-only round with a partner
 await page.click('text=Start a round here');
 await page.waitForSelector('.sheet');
+await page.click('.sheet button[role=radio]:has-text("Scorecard")');
 await page.click('.sheet button:has-text("Add a player")');
 await page.fill('#pl-index-0', '14.2');
 await page.press('#pl-index-0', 'Tab');
 await page.fill('#pl-index-1', '22');
 await page.press('#pl-index-1', 'Tab');
 await page.click('.sheet button:has-text("Start round")');
-await page.waitForSelector('.player-score');
-for (const [who, n] of [['You', 5], ['Player 2', 6]]) {
-  for (let i = 0; i < n - 3; i++) await page.click(`button[aria-label="One more for ${who}"]`);
-}
-await page.click('button[aria-label="One more putt"]');
-await page.click('.player-score button[role=radio]:has-text("Fairway")');
-await page.evaluate(() => document.querySelector('.player-score').scrollIntoView());
+await page.waitForSelector('.rd-nums');
+await page.click('.rd-pl >> nth=0 >> .rd-nums button:text-is("5")');
+await page.click('.rd-pl >> nth=1 >> .rd-nums button:text-is("6")');
+await page.click(`${row('Putts')} button:text-is("2")`);
+await page.click(`${row('Tee shot')} button[aria-label="Missed right"]`);
 await shot('12e-score-entry');
-await page.click('button:has-text("Next ›")');
-await page.waitForSelector('h3:has-text("Hole 2")');
-await page.click('button:has-text("Finish round")');
-await page.click('.sheet button:has-text("Finish")');
+await page.click('.rd-pl >> nth=1 >> .rd-nums button[aria-label="Other score"]');
+await page.click('.sheet button:has-text("Picked up")');
+await page.click('.rd-foot button:has-text("Hole 2")');
+await page.waitForSelector('.rd-hno:has-text("Hole 2")');
+await page.click('.rd-line button[aria-label="Round options"]');
+await page.click('.sheet button:has-text("Finish round")');
+await page.click('.sheet button:has-text("Save round")');
 await page.waitForSelector('text=Home Golf Club');
 await page.goto(base + '#bag');
 await page.waitForSelector('.fc');

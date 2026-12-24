@@ -267,7 +267,7 @@ export function render(root) {
           'div',
           { class: 'card stack' },
           h('h3', 'Smart distances'),
-          h('p', { class: 'small' }, 'Play a round with “Every shot” on and pick the club for each stroke. GPS measures how far each shot went; Pin High takes out the wind, the temperature and the roll, and tells you what your clubs really carry.'),
+          h('p', { class: 'small' }, 'Play a round with “Track shots” on and tap “Hitting from here” by your ball before each shot (check the club it guessed). GPS measures how far each shot went; Pin High takes out the wind, the temperature and the roll, and tells you what your clubs really carry.'),
         ),
       );
       return;
