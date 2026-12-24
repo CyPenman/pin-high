@@ -1,0 +1,227 @@
+# Pin High: Project Specification
+
+| | |
+|---|---|
+| **What it is** | An installable web app (PWA) golf caddie: plays-like yardages from a ball-flight model, course GPS from OpenStreetMap, and strokes-gained round tracking |
+| **Live app** | https://cypenman.github.io/CyPenman/pin-high/ (once GitHub Pages is switched on for the branch, see the README) |
+| **Code** | https://github.com/CyPenman/CyPenman, branch `claude/personal-project-exploration-tb8fzv`, folder `pin-high/` |
+| **Status** | Version 1 complete |
+| **Last updated** | 24 December 2026 |
+
+This document explains what was built, why, and how it works. The [README](../README.md) is the short user guide.
+
+---
+
+## 1. Summary
+
+Pin High answers the question every golfer asks over every approach shot: *what does this actually play?* It knows how far each of your clubs carries, takes the conditions now (live from Open-Meteo, or set by hand), and flies every club through a physics model of the golf ball to find the one that lands pin high. It shows the plays-like number, the club, the aim-off for crosswind and the effect of gusts, with a picture of the flight.
+
+Around that core:
+
+- **Course**: hole maps drawn from OpenStreetMap, with GPS front, middle and back of the green, hazards on your line, and the plays-like number to the flag worked out automatically from your position, the bearing to the green, the wind and the terrain height of the green.
+- **Rounds**: shot-by-shot logging scored with strokes gained against the PGA Tour baseline, by part of the game, round by round, with the shot types costing the most strokes ranked as practice priorities.
+- **Bag**: stock carries, today's carries in still air, into and down the wind, crosswind drift, and the best time to play in the next two days.
+- **Learn**: what moves a yardage, worked out live for the player's own club, and how the model works.
+
+It runs in Chrome on Android, installs to the home screen, and works offline on the course once a course has been loaded.
+
+---
+
+## 2. Background and goals
+
+### The player
+
+- Golf is their favourite hobby (alongside climbing, for which they built *Dry Rock*, a crag-dryness forecaster, and guitar, for which they built *Fret Forge* and a tuner).
+- A programme/project manager: likes data, dashboards and knowing where effort pays off.
+- Plays in the UK: wind and cold are the conditions that move yardages most.
+- Uses an Android phone, and likes installable web apps that keep data on the phone (the pattern of Fret Forge and Dry Rock).
+
+### Goals
+
+1. Something genuinely useful on the course, not just interesting: a number to trust over a shot.
+2. Grounded in real physics and real data, and honest about its limits (the same spirit as Dry Rock's weather model).
+3. Personal: every number uses the player's own clubs.
+4. Help improve, not only measure: tell the player what to practise.
+5. Private and free: no accounts, no subscriptions, no uploads.
+
+---
+
+## 3. Research
+
+| Source | Takeaway |
+|---|---|
+| Garmin "PlaysLike", Arccos, Shot Scope, 18Birdies, Golfshot | Plays-like distance and strokes gained are premium features, usually behind a subscription or sensors. Most plays-like features use simple rules of thumb rather than a flight model. |
+| TrackMan tour averages (PGA Tour, LPGA) | The standard published launch data per club: ball speed, launch angle, spin, peak height, landing angle, carry. Used to fit the model. |
+| Golf Digest wind simulation; Golf Australia wind testing; TrackMan on wind | Independent numbers for how far wind moves a shot, used to check the model after fitting. |
+| Mark Broadie, *Every Shot Counts* (2014); PGA Tour strokes gained | The strokes-gained method and the tour baseline of expected strokes from each lie and distance. |
+| OpenStreetMap golf tagging (`golf=hole`, `green`, `tee`, `fairway`, `bunker`, `water_hazard`, `pin`) | Many UK courses are mapped hole by hole. The Overpass API serves the data free, with CORS. |
+| Open-Meteo | Free forecast API with surface pressure, humidity, 10 m wind and gusts; also a 90 m terrain-height API and a place search. Already used by Dry Rock. |
+| Rules of Golf, Rule 4.3 | Distance and direction devices are allowed in competition; measuring elevation change, or advice on club selection from conditions, is not unless a Local Rule allows it. |
+
+**The gap:** nothing free combines a real ball-flight model calibrated to the player's own clubs with course GPS and strokes gained, all on the phone with no account.
+
+---
+
+## 4. Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Native app or web app? | **Installable web app (PWA)**, no build step | The pattern of Fret Forge: no Play Store, updates by pushing to GitHub, works offline. Plain ES modules keep it easy to change. |
+| How to work out plays-like? | **A ball-flight model**, not rules of thumb | Rules of thumb ("1% per mph") ignore that a wedge and a driver react differently, that headwinds hurt more than tailwinds help, and that slope matters more for flat-landing clubs. A model gets all of that from physics. |
+| What does the player enter? | **Stock carry per club**, plus where those numbers come from | Every golfer knows (roughly) how far their clubs carry. Launch and spin are filled in from published averages at the player's speed. Launch-monitor numbers can override them in the data model. |
+| Plays-like defined as? | **The stock carry of the club that would land exactly on the target today** | It is the number a golfer can act on: compare it with your stock yardages and pick the club. |
+| Weather source | **Open-Meteo**, live at the player's position, cached for offline | Free, no key, CORS, and already proven in Dry Rock. Surface pressure (not sea-level) is what the air density needs. |
+| Wind near the ground | **Logarithmic wind profile over grass** | The forecast wind is at 10 m. The ball flies from 0 to 30 m: a punch shot feels less wind than a high wedge. Plus a shelter setting, because a parkland among trees sees less than the forecast. |
+| Course maps | **OpenStreetMap via Overpass**, drawn by the app as SVG | No tile server, no key, works offline once loaded, and drawn like a yardage book with each hole pointing up the screen. |
+| Slope on the course | **Open-Meteo terrain heights (90 m model)** for the ball and the flag | Phone GPS altitude is too noisy. A 90 m terrain model is coarse but catches real elevation changes; the app labels it as a guide. |
+| Strokes-gained baseline | **PGA Tour (Broadie)** | The standard, published baseline. Every amateur loses to it; the analysis focuses on *where* you lose the most. Amateur baselines are not published to the same standard. |
+| Practice priorities | **Rank shot types by strokes lost per round** | Frequency matters as much as how bad a shot is: losing a little on 15 approaches can cost more than one disaster. |
+| Hosting | **GitHub Pages from this branch** | Free and HTTPS (which GPS and offline support need). |
+| Name | **Pin High** | The golf phrase for a ball that finishes level with the flag: exactly what the plays-like number is for. |
+
+---
+
+## 5. Ball-flight model
+
+### 5.1 Physics
+
+The ball is a point mass (45.93 g, 42.67 mm) acted on by gravity, drag and Magnus lift, integrated with fourth-order Runge–Kutta at 20 ms steps (`js/lib/flight.js`). The frame has x down the target line, y to the left, z up.
+
+- **Drag** acts against the ball's velocity relative to the air: F = ½ρA·C<sub>D</sub>·v<sup>2</sup>.
+- **Lift** acts along (spin axis × relative velocity): F = ½ρA·C<sub>L</sub>·v<sup>2</sup>. Pure backspin gives lift straight up; a tilted axis curves the ball.
+- **Spin decays** exponentially, ω(t) = ω<sub>0</sub>e<sup>−t/25 s</sup>.
+- **Wind** is given at 10 m and scaled with height by the logarithmic boundary layer, u(z) = u<sub>10</sub>·ln(z/z<sub>0</sub>)/ln(10/z<sub>0</sub>), with z<sub>0</sub> = 0.03 m (open mown grass) and z held at 1 m or above. The ball feels 60% of the forecast wind at 1 m and 119% at 30 m.
+- **Air density** includes humidity (dry air and water vapour as separate ideal gases, Tetens saturation pressure). Station pressure comes from Open-Meteo, or from the altitude by the standard atmosphere when set by hand.
+- **Slope**: the flight ends where the ball comes down through the target's height. If it never climbs that high it lands short, into the slope.
+
+### 5.2 Aerodynamic coefficients
+
+Both depend on the spin parameter S = rω/v:
+
+- C<sub>D</sub> = 0.176 + 0.7226·S − 0.505·S<sup>2</sup> (held level beyond S = 0.7)
+- C<sub>L</sub> = 0.6044·S / (S + 0.2477)
+
+These were fitted (Nelder–Mead, `tools/calibrate.mjs`) to TrackMan's tour tables: carry, peak height and landing angle for 12 PGA Tour and 10 LPGA rows, taken as 25 °C at sea level. Several forms were tried:
+
+| Form | Fit (cost) | Note |
+|---|---|---|
+| C<sub>D</sub> linear in S and Reynolds number, saturating C<sub>L</sub> | 76 | |
+| Plus a drag rise below Re ≈ 90,000 | 64 | Best fit, **rejected**: see below |
+| Plus Reynolds-dependent lift | 51 | Rejected for the same reason, and the lift trend was implausible |
+| **C<sub>D</sub> quadratic in S, saturating C<sub>L</sub>** | **72** | **Chosen** |
+
+The Reynolds-number terms fitted better, but they had only learned that fast clubs carry relatively further, and because Reynolds number scales with air density they made thin air *drag more*: a driver carried no further at a mile high, and cold air carried further. Both are wrong, so the chosen model has coefficients that depend on spin only, and density acts through ρ alone.
+
+### 5.3 How well it fits
+
+Carry (yards) and peak height (yards), model / TrackMan:
+
+| Club | PGA carry | PGA height | LPGA carry | LPGA height |
+|---|---|---|---|---|
+| Driver | 270 / 275 | 34 / 32 | 221 / 218 | 26 / 25 |
+| 5-wood | 232 / 230 | 33 / 31 | 189 / 185 | 26 / 26 |
+| 4-iron | 203 / 203 | 29 / 28 | 167 / 169 | 24 / 24 |
+| 6-iron | 180 / 183 | 32 / 30 | 151 / 152 | 26 / 25 |
+| 7-iron | 165 / 172 | 32 / 32 | 141 / 141 | 26 / 26 |
+| 9-iron | 145 / 148 | 32 / 30 | 121 / 119 | 26 / 26 |
+| PW | 133 / 136 | 33 / 29 | 109 / 107 | 24 / 23 |
+
+The mean carry error over all 22 rows is about 3 yards. Landing angles mostly come out 1–6° shallower than TrackMan's. These absolute errors do not reach the player: each of their clubs is re-fitted to its own stock carry (section 6). What matters is how the model *responds* to conditions, checked next.
+
+### 5.4 Checks against independent data
+
+None of these numbers were used in the fit.
+
+| Effect | Model | Published |
+|---|---|---|
+| 10 mph headwind, tour 7-iron (uniform wind) | −18 yd | −17 yd (Golf Digest simulation), −17 yd (Golf Australia testing) |
+| 10 mph tailwind, tour 7-iron | +14 yd | +13 yd (Golf Digest), about +15 yd (Golf Australia) |
+| 10 mph headwind, driver | −18 yd | −18 yd (Golf Australia) |
+| 20 mph, driver into / behind | −40 / +25 yd | −41 / +33 yd for a 300-yard carry (Golf.com) |
+| 20 mph headwind vs tailwind | hurts 1.8× as much | "almost twice as much" (TrackMan) |
+| A mile high (1,609 m) | +7% driver, +9% irons | commonly quoted 6–10% |
+| 25 °C → 5 °C, air only | −8 yd driver, −6 yd 7-iron | rules of thumb of 2–3 yd per 10 °F, ball and body effects on top |
+
+`tests/physics.test.mjs` holds the fit and the wind checks as tests.
+
+---
+
+## 6. Fitting the player's clubs
+
+`js/lib/clubs.js` has 22 club types, from driver to lob wedge. Each has two anchors, a slower and a faster player: [ball speed, launch angle, spin]. Where TrackMan publishes both (driver, 5-wood, 4-iron to PW) they are the LPGA and PGA Tour rows. The others (3-wood, 7-wood, 9-wood, hybrids, 2-iron, 3-iron's slow anchor and the wedges) are estimates placed between or beyond the published rows, marked `est.` in the code.
+
+For a club with a stock carry *C*:
+
+1. Guess a ball speed, read launch and spin off the line between the anchors at that speed (slower players launch higher with a little less spin).
+2. Fly it in the reference conditions (the player's choice; default 15 °C at sea level, still).
+3. Bisect on ball speed until it carries *C*.
+
+The test suite refits a sample bag and checks every club carries its stock number to within 0.3 yards.
+
+## 7. Plays-like
+
+`js/lib/playslike.js`:
+
+1. Wind is resolved into the shot's frame from the forecast direction and the bearing to the target: along (helping or into) and across.
+2. Every club is flown in today's air, with that wind, to the target's height.
+3. Each club gives a pair (carry today, stock carry). The plays-like number for a target *D* interpolates the stock carry between the two clubs whose carries today bracket *D*; beyond the bag it scales by the nearest club.
+4. The breakdown runs the same calculation in layers: air only, then plus the slope, then plus the wind. The chips show each layer's change.
+5. The recommended club is the one whose carry today is closest to the target; "lands 4 short" is its difference. The aim-off is the club's sideways drift at landing. If gusts are forecast, the calculation is repeated at the gust speed.
+6. "Out of reach" is shown when even the longest club comes up more than 20 yards short.
+
+Shot direction comes from the phone's compass (point and lock), the dial (drag the wind arrow round the target), or, on the Course screen, the bearing from the player to the flag.
+
+## 8. Course
+
+`js/lib/osm.js` asks Overpass for golf courses near a point (`leisure=golf_course`, ways and relations, with centres), then for one course's features inside its boundary (`map_to_area`): holes, greens, tees, fairways, bunkers, water (`golf=water_hazard`, `lateral_water_hazard`, `natural=water`), rough and pins.
+
+Parsing:
+
+- Multipolygon greens and bunkers are stitched from their member ways into rings.
+- Each hole line is matched to the green containing (or nearest) its end. Lines drawn the wrong way (green to tee) are flipped when their start is the one on a green.
+- Holes are numbered from `ref`, duplicates dropped, and a missing par guessed from length.
+- The course is stored compactly (6-decimal coordinate pairs) for offline use.
+
+Yardages (`js/lib/geo.js`, a local flat projection, accurate well under a metre over a course):
+
+- **Front/back** are where the line from the player through the green's centre crosses the green's outline; **middle** is the centre, or the flag if the player has tapped one.
+- **Hazards**: each bunker or water outline within 30 m of the line is projected onto it, giving the distance to reach and to carry it, and which side it lies.
+- The ball position is GPS when the player is on the hole being viewed, a point the player placed by tapping, or the hole's tee (for previewing).
+- Slope uses Open-Meteo terrain heights for the ball and the flag, cached per point.
+
+The map is SVG: the hole is rotated so the tee-to-green line points up the screen, with 100/150/200/250 arcs from the middle of the green, like a yardage book.
+
+A small made-up course (`js/lib/demo.js`) in Overpass's own format lets the course screen be tried anywhere and gives the tests a known layout.
+
+## 9. Strokes gained
+
+`js/lib/sg.js`. Each stroke is recorded from where it was played: lie (tee, fairway, rough, bunker, trouble, green) and distance to the hole (yards off the green, feet on it).
+
+- Expected strokes to hole out come from Broadie's PGA Tour tables (ShotLink 2004–2012), interpolated by distance. Rows outside the published range (for example fairway shots under 20 yards, recovery under 100) are estimates, marked `est.`.
+- Strokes gained for a shot = E(start) − E(next start) − 1 − penalty strokes. A hole's total is E(tee) − strokes taken.
+- Categories follow the PGA Tour: off the tee (tee shots on par 4s and 5s), approach (everything else from beyond 50 yards, including par-3 tee shots), around the green (inside 50 yards, not on the green), putting.
+- Practice priorities split those into 13 shot types (approaches by distance band, chips vs bunker shots, putts by length) and rank them by strokes lost per 18 holes, each with a drill.
+- Classic stats ride along: score, putts, greens in regulation, fairways hit, three-putts.
+
+Logging on the course takes one tap per stroke: the lie, the distance (GPS fills it in), then **Hit it**, **Putt missed** or **Holed it**. A penalty stroke attaches to the shot that caused it.
+
+Three sample rounds (`rounds.sampleRound`, about a 12-handicap profile: averaging roughly 84 on a par 72, 33 putts, 6 greens) let the analysis be explored before playing.
+
+## 10. Data and privacy
+
+Everything is in the browser's localStorage on the phone: settings, bag, rounds, the round in progress, saved courses, the last forecast. There is no server of our own. Network requests go only to Open-Meteo (forecast, terrain heights, place search) and Overpass (course data), and carry nothing but map coordinates or a place name. A backup file can be saved and restored from Settings.
+
+## 11. Testing
+
+- `node --test tests/*.test.mjs`: 31 unit tests covering air density, the wind profile, the fit to TrackMan, time-step independence, club fitting, plays-like (reference conditions, wind, slope, temperature, altitude, crosswind, gusts), published wind studies, geometry (distance, bearing, green depths, hazards), OSM parsing (multipolygons, flipped holes, numbering, storage round trip), weather parsing, the best-time-to-play window, and strokes gained (baseline values, telescoping totals, penalties, categories, round stats, sample rounds).
+- `tools/drive.mjs` drives every screen in Chromium at phone size with Open-Meteo and Overpass answered from fixtures in their own response formats: live weather, a course search, a hole map, logging and finishing a hole, the rounds analysis, Learn and Settings. It fails on any page error.
+- Checked at 412 px (phone), 1280 px (desktop), light and dark.
+
+## 12. Limits and next steps
+
+- **Carry only.** Roll varies too much with ground conditions to model honestly.
+- **Normal strike only.** Fliers, thins and wet balls fly differently.
+- **Cold ball and body** effects are not in the model (air only).
+- **OSM coverage**: a course with no holes mapped shows a message; anyone can add them on openstreetmap.org.
+- **Terrain heights** are from a 90 m model: right for big elevation changes, blurred for small ones.
+- Possible next steps: club-by-club dispersion from logged shots (to aim at the safe side of greens), a "strokes gained vs your handicap" baseline once enough rounds exist, and a watch-sized view.

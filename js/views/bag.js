@@ -6,10 +6,12 @@ import { makeUnits, compassPoint } from '../lib/units.js';
 import { CLUB_TYPES, CLUB_BY_ID, REF_PRESETS, refAirFrom } from '../lib/clubs.js';
 import { todayCard } from '../lib/playslike.js';
 import { MPH } from '../lib/flight.js';
+import { cachedWeather, playWindows, describeCode } from '../lib/weather.js';
 
 export function render(root) {
   const U = makeUnits(store.settings().units);
   const todayBox = h('div');
+  const fcBox = h('div');
   const clubsBox = h('div', { class: 'stack' });
   const refBox = h('div', { class: 'card stack' });
 
@@ -28,6 +30,7 @@ export function render(root) {
       'div',
       { class: 'wrap section stack' },
       todayBox,
+      fcBox,
       h('div', { class: 'grid2' }, h('div', { class: 'card stack' }, h('h3', 'Clubs and stock carries'), clubsBox), h('div', { class: 'stack' }, refBox, h('a', { class: 'btn block', href: '#settings' }, 'Settings, units and backup'))),
     ),
   );
@@ -213,10 +216,48 @@ export function render(root) {
     refBox.querySelectorAll('.stepper').forEach((el) => el.classList.add('sm'));
   }
 
+  function drawForecast() {
+    const w = cachedWeather();
+    const pw = playWindows(w);
+    clear(fcBox);
+    if (!pw.hours.length) {
+      fcBox.append(h('div', { class: 'card' }, h('h3', 'Best time to play'), h('p', { class: 'small mute' }, 'Switch the conditions to Live on the Shot screen to see the next two days here.')));
+      return;
+    }
+    const day = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short' });
+    const hm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const b = pw.best;
+    fcBox.append(
+      h(
+        'div',
+        { class: 'card stack' },
+        h('h3', 'Best time to play'),
+        b ? h('p', null, h('b', `${day(b.start)} ${hm(b.start)}–${hm(b.end)}`), ` is the pick of the next two days: wind up to ${Math.round(U.w(b.windMs))} ${U.wl}, ${Math.round(b.pop)}% chance of rain, about ${Math.round(U.t(b.tempC))}${U.tl}.`) : null,
+        h(
+          'div',
+          { class: 'fc' },
+          pw.hours.map((x) =>
+            h(
+              'div',
+              { class: `fc-h ${b && x.t >= b.start && x.t < b.end ? 'best' : ''}`, title: describeCode(x.code) },
+              h('span', { class: 'small mute' }, new Date(x.t).getHours() === 7 || x === pw.hours[0] ? `${day(x.t)} ${new Date(x.t).getHours()}h` : `${new Date(x.t).getHours()}h`),
+              h('b', { class: 'num' }, `${Math.round(U.w(x.windMs))}`),
+              h('span', { class: 'arrow', style: { transform: `rotate(${x.windFromDeg + 180}deg)` }, 'aria-hidden': 'true' }, '↑'),
+              h('span', { class: 'small' }, `${Math.round(U.t(x.tempC))}°`),
+              h('span', { class: `small ${(x.pop ?? 0) >= 50 ? 'wet' : 'mute'}` }, `${x.pop ?? 0}%`),
+            ),
+          ),
+        ),
+        h('p', { class: 'hint' }, `Daylight hours: wind in ${U.wl} with the arrow showing where it blows to, temperature, and chance of rain. Forecast from Open-Meteo.`),
+      ),
+    );
+  }
+
   drawToday();
+  drawForecast();
   drawClubs();
   drawRef();
-  const off = store.on('weather', drawToday);
+  const off = store.on('weather', () => (drawToday(), drawForecast()));
   return () => off();
 }
 

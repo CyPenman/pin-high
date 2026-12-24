@@ -1,0 +1,90 @@
+# ⛳ Pin High
+
+A golf caddie that works out how far each shot **really** plays. It flies your own clubs through a physics model of the golf ball, with today's wind, temperature, air pressure and the slope to the target, then tells you the plays-like yardage, the club and where to aim.
+
+It also maps your course from OpenStreetMap for GPS yardages (front, middle, back, hazards) and tracks your rounds shot by shot with **strokes gained**, so you can see where your strokes go and what to practise.
+
+It is an installable web app (PWA): open it once in Chrome on Android, add it to the home screen, and it runs full-screen and keeps working on the course with no signal.
+
+**Full specification:** [docs/SPEC.md](docs/SPEC.md) (what was built, why, and how the ball-flight model was fitted and checked).
+
+## What's inside
+
+| | |
+|---|---|
+| **Shot** | Distance to the target, how far it's uphill or downhill, and the wind (live, or drag the arrow on the dial). Out comes the **plays-like number**, the club that lands pin high today, how far to aim off for the crosswind, what the gusts do, and a picture of today's flight against your stock flight. Point the phone at the target and lock it, and the live wind direction sets itself. |
+| **Course** | Find courses near you or near a town. Each hole is drawn like a yardage book, rotated so it plays up the screen. GPS gives front, middle and back of the green, bunkers and water on your line ("212 to reach, 236 to carry"), and the plays-like number to the flag using the terrain height of the green. Tap the map to plan a lay-up, tap the green to move the flag. Courses are saved on the phone, so they work with no signal. |
+| **Rounds** | Log each stroke as you play (one tap per shot; GPS fills in the distance) or enter a round by hand afterwards. Every shot is scored with **strokes gained** against the PGA Tour baseline from Mark Broadie's *Every Shot Counts*, split into off the tee, approach, around the green and putting, round by round. **What to practise** ranks the shot types costing you the most strokes per round and gives a drill for each. |
+| **Bag** | Your clubs and how far each one carries. A **today's carries** table shows every club in today's air, into the wind, with the wind and how far a crosswind drifts it. **Best time to play** picks the calmest, driest three hours in the next two days. |
+| **Learn** | What moves a yardage, worked out live for *your* club: wind, temperature, altitude, slope, humidity (it's a myth that damp air is heavy) and crosswind drift. Plus how the model works and what it leaves out. |
+
+## How the plays-like number works
+
+1. You enter your stock **carry** for each club and the conditions those numbers come from (a mild still day at sea level, by default).
+2. Each club gets a launch angle and spin from TrackMan's published tour averages, slid between slower and faster swingers to match your speed, and a ball speed solved so it carries exactly your stock number.
+3. For a shot, every club is flown again in today's air, with the wind and target height, through the same physics: gravity, drag, the lift that backspin gives a dimpled ball, spin dying away, and wind that's weaker near the ground and stronger higher up.
+4. The plays-like number is the stock carry of the club that would land exactly on the target today.
+
+The aerodynamic constants were fitted to TrackMan's tour tables (carry, peak height and landing angle for 22 club rows) and then checked against published wind studies: a 10 mph headwind costs a tour 7-iron 18 yards in the model (Golf Digest's simulation: 17; Golf Australia's testing: 17). Details in the spec.
+
+**Rules of Golf:** distance and direction are fine in competition. Slope and plays-like (club advice from conditions) are not allowed in a competition round under Rule 4.3 unless a Local Rule says so. Use them in practice rounds and casual golf.
+
+## Your data stays on your phone
+
+Your bag, rounds and saved courses live in the browser on your phone. Nothing is uploaded and there are no accounts. **Bag → Settings → Back up** saves everything to a file; **Restore** loads it back (for example on a new phone).
+
+The only network requests are to [Open-Meteo](https://open-meteo.com) (weather, terrain height, place search) and the [Overpass API](https://overpass-api.de) (OpenStreetMap course data). Both are free and need no keys.
+
+## Put it on your phone
+
+The app is plain HTML, CSS and JavaScript: GitHub Pages can serve it as it is.
+
+1. On GitHub, open the **CyPenman** repository → **Settings** → **Pages**.
+2. *Build and deployment* → Source: **Deploy from a branch** → Branch: **`claude/personal-project-exploration-tb8fzv`**, folder **/ (root)** → **Save**.
+3. After a minute or two it is live at **https://cypenman.github.io/CyPenman/pin-high/**.
+4. Open that link in Chrome on your Android phone → **⋮** → **Add to Home screen** (or **Install app**).
+
+GitHub Pages serves the whole branch, so only app code lives here: no personal data.
+
+## Development
+
+No build step and no dependencies.
+
+```bash
+python3 -m http.server 8000          # then open http://localhost:8000
+node --test tests/*.test.mjs         # 31 unit tests: physics, fit, plays-like, geometry, OSM, strokes gained, weather
+node tools/build-sw.mjs              # run after changing any app file: refreshes the offline file list
+node tools/calibrate.mjs --check     # show the flight model against the TrackMan tables
+node tools/calibrate.mjs             # refit the aerodynamic constants
+node tools/drive.mjs http://127.0.0.1:8000/ shots   # drive every screen in Chromium with fixture data, save screenshots
+```
+
+Layout:
+
+```
+index.html, manifest.webmanifest, sw.js   PWA shell and offline service worker
+css/app.css                               all styles
+js/app.js                                 router, header, navigation
+js/lib/flight.js                          ball-flight model (RK4: drag, Magnus lift, spin decay, wind profile)
+js/lib/air.js                             air density with humidity, viscosity, pressure with altitude
+js/lib/launchdata.js                      TrackMan tour averages (calibration data)
+js/lib/clubs.js                           club types, fitting a club to a stock carry
+js/lib/playslike.js                       plays-like solver, today's carries
+js/lib/sg.js                              strokes-gained baseline, shot categories, practice priorities
+js/lib/osm.js, geo.js                     OpenStreetMap course loading and parsing, course geometry
+js/lib/weather.js, conditions.js          Open-Meteo forecast, terrain heights, place search; live or manual conditions
+js/lib/sensors.js                         GPS, compass, screen wake lock
+js/lib/store.js, rounds.js                on-device storage, the round in progress, sample rounds
+js/lib/demo.js                            a small made-up course for trying the course screen anywhere
+js/views/                                 screens: shot, course, stats (rounds), bag, learn, settings
+tests/                                    unit tests and fixtures in the APIs' own response shapes
+tools/                                    calibration, service worker list, icons, browser driver
+```
+
+## Credits and licences
+
+- Weather, terrain heights and place search: [Open-Meteo.com](https://open-meteo.com), CC BY 4.0.
+- Course maps: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL, via the Overpass API.
+- Calibration data: TrackMan's published PGA Tour and LPGA Tour averages.
+- Strokes-gained baseline: PGA Tour averages (ShotLink, 2004–2012) as published in Mark Broadie, *Every Shot Counts* (2014).
+- **Barlow** and **Barlow Condensed** fonts: © The Barlow Project Authors, [SIL OFL 1.1](fonts/OFL-Barlow.txt).

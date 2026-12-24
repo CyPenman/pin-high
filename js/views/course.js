@@ -5,7 +5,8 @@ import * as store from '../lib/store.js';
 import * as cond from '../lib/conditions.js';
 import * as rounds from '../lib/rounds.js';
 import { makeUnits } from '../lib/units.js';
-import { findCourses, loadCourse, pack, unpack, holeTarget, holeBearing, nearestHole } from '../lib/osm.js';
+import { findCourses, loadCourse, parseCourse, pack, unpack, holeTarget, holeBearing, nearestHole } from '../lib/osm.js';
+import { demoCourseResponse, DEMO_ENTRY } from '../lib/demo.js';
 import { distance, bearing, projector, greenDepths, hazardAlong, pointInPolygon } from '../lib/geo.js';
 import { geocode, elevations } from '../lib/weather.js';
 import { watchPosition, getPosition, wakeLock } from '../lib/sensors.js';
@@ -100,9 +101,14 @@ function pickView(root, U) {
     clear(results).append(h('p', { class: 'mute' }, `Loading ${entry.name} from OpenStreetMap…`));
     try {
       const course = await loadCourse(entry);
-      if (!course.holes.length && !course.greens.length) {
+      if (!course.holes.length) {
         clear(results).append(
-          h('div', { class: 'card stack' }, h('b', `${entry.name} has no holes mapped yet.`), h('p', { class: 'small' }, 'OpenStreetMap has its outline but not its greens or holes. Anyone can add them at openstreetmap.org. Until then, use the Shot screen with a rangefinder distance.')),
+          h(
+            'div',
+            { class: 'card stack' },
+            h('b', `${entry.name} has no holes mapped yet.`),
+            h('p', { class: 'small' }, `OpenStreetMap has its outline${course.greens.length ? ` and ${course.greens.length} greens` : ''}, but not the hole lines that say which green belongs to which hole. Anyone can add them at openstreetmap.org (a line from each tee to its green, tagged golf=hole with ref and par). Until then, use the Shot screen with a rangefinder distance.`),
+          ),
         );
         return;
       }
@@ -168,7 +174,31 @@ function pickView(root, U) {
         h('form', { class: 'row', onsubmit: byPlace, style: { flexWrap: 'nowrap' } }, q, h('button', { class: 'btn', type: 'submit' }, 'Search')),
       ),
     ),
-    h('div', { class: 'wrap section stack' }, results, savedBox),
+    h(
+      'div',
+      { class: 'wrap section stack' },
+      results,
+      savedBox,
+      h(
+        'div',
+        { class: 'card stack' },
+        h('h3', 'Not at a course?'),
+        h('p', { class: 'small' }, 'Open a small made-up links to see how it works: the hole maps, yardages, hazards and round tracking. Use “Tap: my ball” to put yourself anywhere on a hole.'),
+        h(
+          'button',
+          {
+            class: 'btn',
+            onclick: () => {
+              const c = parseCourse(demoCourseResponse(), DEMO_ENTRY);
+              store.saveCourse(pack(c));
+              store.set('courseView', { courseId: c.id, hole: 1 });
+              window.dispatchEvent(new HashChangeEvent('hashchange'));
+            },
+          },
+          'Try the demo course',
+        ),
+      ),
+    ),
   );
   drawSaved();
 }
@@ -180,7 +210,6 @@ function holeView(root, course, holeNo, U) {
   let manualBall = null; // placed by tapping
   let layup = null; // tapped target point
   let tapMode = 'target';
-  let usingTee = true;
   let wake = null;
   const pins = store.get(`pins.${course.id}`, {}); // pin positions this round, by hole
 
@@ -553,12 +582,10 @@ function holeView(root, course, holeNo, U) {
         const nh = nearestHole(course, p);
         if (nh && distance(p, nh.path[0]) < 60 && nh !== hole) goHole(nh.number);
       }
-      usingTee = false;
       update();
     },
     () => {},
   );
-  void usingTee;
   const ro = new ResizeObserver(() => drawMap());
   ro.observe(svg);
   drawHoleBar();

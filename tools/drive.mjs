@@ -84,14 +84,33 @@ await page.click('text=Start a round here');
 await page.waitForTimeout(300);
 await page.evaluate(() => window.scrollTo(0, 1300));
 await shot('10-round-logger');
+// log hole 1: drive, approach, two putts
+await page.click('button:has-text("Hit it")');
+await page.click('.lies button:has-text("Green")');
+await page.fill('#log-d-1', '24');
+await page.press('#log-d-1', 'Enter');
+await page.click('button:has-text("Putt missed")');
+await page.click('button:has-text("Holed it")');
+await page.waitForSelector('text=Holed in 3');
+await shot('10b-hole-logged');
+await page.click('button:has-text("Next hole")');
+await page.waitForSelector('h2:has-text("Hole 2")');
 await page.click('.hole-bar button[aria-label="Hole 3"]');
 await page.waitForTimeout(800);
 await page.evaluate(() => window.scrollTo(0, 0));
 await shot('11-course-hole3');
 
+// finish the round from the course screen
+await page.click('button:has-text("Finish round")');
+await page.click('.sheet button:has-text("Finish")');
+await page.waitForSelector('text=Seaward Links');
+await shot('12-stats-one-round');
+await page.goto(base + '#bag');
+await page.waitForSelector('.fc');
+await page.evaluate(() => document.querySelector('.fc').scrollIntoView());
+await shot('12b-forecast');
 await page.goto(base + '#stats');
 await page.waitForSelector('h1');
-await shot('12-stats-empty');
 const load = page.locator('text=Load sample rounds');
 if (await load.count()) {
   await load.click();

@@ -108,3 +108,19 @@ test('weather parsing and "now"', () => {
   assert.match(weatherUrl(56.1, -2.2), /wind_speed_unit=ms/);
   assert.equal(describeCode(61), 'Light rain');
 });
+
+test('best time to play prefers calm, dry daylight hours', async () => {
+  const { playWindows } = await import('../js/lib/weather.js');
+  const now = Date.UTC(2026, 11, 26, 6, 0);
+  const hourly = Array.from({ length: 48 }, (_, i) => {
+    const t = now + i * 3600e3;
+    const hr = new Date(t).getHours();
+    const calm = hr >= 11 && hr <= 14 && i < 24;
+    return { t, tempC: 8, windMs: calm ? 2 : 9, gustMs: calm ? 4 : 15, pop: calm ? 5 : 40, precip: 0, code: 3, windFromDeg: 240 };
+  });
+  const pw = playWindows({ hourly }, now);
+  assert.ok(pw.best, 'a window is found');
+  const start = new Date(pw.best.start).getHours();
+  assert.ok(start >= 11 && start <= 12, `starts ${start}h`);
+  assert.ok(pw.hours.every((x) => new Date(x.t).getHours() >= 7 && new Date(x.t).getHours() <= 19));
+});

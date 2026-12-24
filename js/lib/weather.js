@@ -165,3 +165,27 @@ export async function geocode(name, fetchImpl = globalThis.fetch) {
     lon: r.longitude,
   }));
 }
+
+/**
+ * The best spells to play in the next two days: daylight hours scored on wind, gusts, rain and
+ * cold, then the best three-hour window. Returns {hours, best:{start, end, ...}|null}.
+ */
+export function playWindows(w, now = Date.now(), { firstHour = 7, lastHour = 19 } = {}) {
+  if (!w || !w.hourly) return { hours: [], best: null };
+  const hours = w.hourly
+    .filter((x) => x.t >= now - 3600e3 && x.t <= now + 48 * 3600e3)
+    .filter((x) => {
+      const hr = new Date(x.t).getHours();
+      return hr >= firstHour && hr <= lastHour;
+    })
+    .map((x) => ({ ...x, score: 100 - x.windMs * 4 - Math.max(0, x.gustMs - x.windMs) * 1.2 - (x.pop ?? 0) * 0.35 - x.precip * 25 - Math.max(0, 10 - x.tempC) * 1.5 }));
+  let best = null;
+  for (let i = 0; i + 2 < hours.length; i++) {
+    const a = hours[i];
+    const c = hours[i + 2];
+    if (c.t - a.t !== 2 * 3600e3) continue; // must be consecutive
+    const score = (a.score + hours[i + 1].score + c.score) / 3;
+    if (!best || score > best.score) best = { start: a.t, end: c.t + 3600e3, score, windMs: Math.max(a.windMs, hours[i + 1].windMs, c.windMs), pop: Math.max(a.pop ?? 0, hours[i + 1].pop ?? 0, c.pop ?? 0), tempC: (a.tempC + c.tempC) / 2 };
+  }
+  return { hours, best };
+}

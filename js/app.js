@@ -83,7 +83,7 @@ cond.refreshQuietly().then((w) => w && renderStatus());
 setInterval(renderStatus, 60000);
 
 // offline support
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker
     .register('sw.js')
     .then((reg) => {

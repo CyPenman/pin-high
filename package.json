@@ -1,0 +1,16 @@
+{
+  "name": "pin-high",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Golf caddie PWA: plays-like yardages from a ball-flight model, OpenStreetMap course GPS and strokes gained.",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test tests/*.test.mjs",
+    "sw": "node tools/build-sw.mjs",
+    "calibrate": "node tools/calibrate.mjs",
+    "check-fit": "node tools/calibrate.mjs --check",
+    "icons": "node tools/make-icons.mjs",
+    "drive": "node tools/drive.mjs http://127.0.0.1:8000/ shots"
+  }
+}
