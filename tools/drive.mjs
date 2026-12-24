@@ -139,6 +139,19 @@ await page.click('.rd-pl >> nth=0 >> .rd-nums button:text-is("3")');
 await page.click('.rd-chip[aria-label^="Hole 3"]');
 await page.waitForSelector('.rd-hno:has-text("Hole 3")');
 await shot('10d-round-hole3');
+// your own yardage on a hole you're not standing on: direction from the hole map
+await page.click('.rd-plays button:has-text("Yardage")');
+await page.waitForSelector('#yd-dist');
+await page.fill('#yd-dist', '152');
+await page.press('#yd-dist', 'Enter');
+await page.waitForTimeout(400);
+if (!(await page.locator('.sheet .hint:has-text("along the hole from the course map")').count())) errors.push('yardage: wind direction should come from the hole map');
+const ydBig = (await page.locator('.yd-big').innerText()).replace(/\D+$/, '');
+if (!/^\d+/.test(ydBig) || ydBig.startsWith('152') === false && Math.abs(parseInt(ydBig, 10) - 152) > 60) errors.push(`yardage: odd plays-like ${ydBig}`);
+await shot('10e-yardage-sheet');
+await page.click('.sheet button:has-text("Done")');
+await page.waitForSelector('.rd-plays:has-text("Your 152 plays")');
+await shot('10f-yardage-band');
 // over to the map for this hole, then back by the round button
 await page.click('.rd-foot button:has-text("Map")');
 await page.waitForSelector('.holemap');
@@ -203,6 +216,21 @@ await page.click('.rd-pl >> nth=1 >> .rd-nums button[aria-label="Other score"]')
 await page.click('.sheet button:has-text("Picked up")');
 await page.click('.rd-foot button:has-text("Hole 2")');
 await page.waitForSelector('.rd-hno:has-text("Hole 2")');
+// an unmapped hole: enter a yardage and set the wind on the dial
+await page.click('.rd-plays button:has-text("Yardage")');
+await page.waitForSelector('#yd-dist');
+await page.fill('#yd-dist', '140');
+await page.press('#yd-dist', 'Enter');
+if (!(await page.locator('.sheet .hint:has-text("Which way is it blowing")').count())) errors.push('yardage on an unmapped hole should ask for the wind direction');
+const into = parseInt(await page.locator('.yd-big').innerText(), 10);
+await page.focus('.sheet .dial');
+for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight'); // wind from behind (6 o'clock)
+await page.waitForTimeout(300);
+const behind = parseInt(await page.locator('.yd-big').innerText(), 10);
+if (!(behind < into)) errors.push(`yardage: downwind (${behind}) should play shorter than into the wind (${into})`);
+await shot('12e2-yardage-dial');
+await page.click('.sheet button:has-text("Done")');
+await page.waitForSelector('.rd-plays:has-text("Your 140 plays")');
 await page.click('.rd-line button[aria-label="Round options"]');
 await page.click('.sheet button:has-text("Finish round")');
 await page.click('.sheet button:has-text("Save round")');

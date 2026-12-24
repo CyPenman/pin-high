@@ -179,3 +179,22 @@ export function bounds(points) {
   }
   return { s, w, n, e };
 }
+
+/**
+ * The point a given distance back along a line from its end (the green), measured along
+ * the line; past the start, the start itself.
+ */
+export function alongFromEnd(path, d) {
+  let left = Math.max(0, d);
+  for (let i = path.length - 1; i > 0; i--) {
+    const a = path[i];
+    const b = path[i - 1];
+    const seg = distance(a, b);
+    if (left <= seg) {
+      const f = seg ? left / seg : 0;
+      return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f };
+    }
+    left -= seg;
+  }
+  return path[0];
+}

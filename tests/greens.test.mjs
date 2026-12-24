@@ -108,3 +108,12 @@ test('holes the player mapped on a course with nothing on the map survive a relo
   assert.ok(Math.abs(h3.lengthM - 300) < 1);
   assert.ok(fresh.greens[h3.green].mine);
 });
+
+test('a point a given distance back along a dog-leg', async () => {
+  const { alongFromEnd } = await import('../js/lib/geo.js');
+  const path = [ll(0, 0), ll(0, 300), ll(150, 300)]; // 300 m up, then 150 m right
+  assert.ok(distance(alongFromEnd(path, 100), ll(50, 300)) < 0.5);
+  assert.ok(distance(alongFromEnd(path, 200), ll(0, 250)) < 0.5);
+  assert.ok(distance(alongFromEnd(path, 900), ll(0, 0)) < 0.5, 'past the tee: the tee');
+  assert.ok(distance(alongFromEnd(path, 0), ll(150, 300)) < 0.5);
+});

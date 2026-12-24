@@ -69,6 +69,7 @@ for (const [orient, desc] of [['portrait', S23], ['landscape', { ...S23, viewpor
   await p.click('.rd-mark');
   if (await p.locator('.sheet').count()) { await p.waitForTimeout(300); await audit('round-shot-sheet'); await p.click('.sheet button:has-text("Add shot")'); await p.waitForTimeout(300); }
   await p.click('.rd-row:has(.rd-lab:has-text("Putts")) button:text-is("2")'); await audit('round-tracked');
+  await p.click('.rd-plays button:has-text("Yardage")'); await p.waitForSelector('#yd-dist'); await p.waitForTimeout(300); await audit('round-yardage'); await p.click('.sheet button:has-text("Done")'); await p.waitForTimeout(300);
   await p.click('.rd-pl >> nth=1 >> .rd-nums button[aria-label="Other score"]'); await p.waitForSelector('.sheet'); await audit('round-other-score'); await p.click('.sheet .icon-btn[aria-label="Close"]'); await p.waitForTimeout(300);
   await p.click('.rd-line button:has-text("Card")'); await p.waitForSelector('.card-table'); await audit('card'); await p.click('.sheet .icon-btn[aria-label="Close"]'); await p.waitForTimeout(300);
   await p.click('.rd-foot button:has-text("Map")'); await p.waitForSelector('.holemap'); await p.waitForTimeout(600); await audit('course-in-round');

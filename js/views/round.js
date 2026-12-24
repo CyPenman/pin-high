@@ -5,11 +5,11 @@ import { h, clear, sheet, ask, toast, stepper } from '../lib/ui.js';
 import * as store from '../lib/store.js';
 import * as rounds from '../lib/rounds.js';
 import * as cond from '../lib/conditions.js';
-import { makeUnits } from '../lib/units.js';
+import { makeUnits, compassPoint } from '../lib/units.js';
 import { unpack, holeTarget } from '../lib/osm.js';
-import { distance, bearing, greenDepths } from '../lib/geo.js';
-import { watchPosition } from '../lib/sensors.js';
-import { playsLike } from '../lib/playslike.js';
+import { distance, bearing, greenDepths, alongFromEnd } from '../lib/geo.js';
+import { watchPosition, startCompass } from '../lib/sensors.js';
+import { playsLike, windWords } from '../lib/playslike.js';
 import { elevationOf, cachedElevation } from '../lib/elev.js';
 import { airState } from '../lib/air.js';
 import { YD } from '../lib/flight.js';
@@ -19,7 +19,7 @@ import { playerPH, received, cardTotals, playerStrokes, trackedStrokes, sgShots,
 import { stableford } from '../lib/whs.js';
 import { lieAt, fairwayResult, guessClub, upgradeRound } from '../lib/track.js';
 import { cardSheet, editHole, setupRound } from './scorecard.js';
-import { signed } from './parts.js';
+import { signed, windDial, effectChip, landsText, aimText, clockText } from './parts.js';
 import { shapeOf } from './shapes.js';
 
 const SHOT_LIES = [
@@ -175,14 +175,20 @@ export function render(root) {
       );
     }
     const line = [];
-    if (g) {
+    const mine = yd && yd.n === n ? yardage(yd) : null;
+    if (mine) {
+      // the player's own number (rangefinder, marker post) wins over GPS
+      const res = mine.res;
+      line.push(h('span', null, 'Your ', h('b', String(Math.round(U.d(yd.distM)))), ' plays ', h('b', String(Math.round(U.d(res.playsLike)))), res.outOfReach ? ' · out of reach' : res.best ? ` · ${res.best.club.name}` : ''));
+    } else if (g) {
       const res = !onGreen && g.mid > 25 * YD ? playsLikeFrom(g) : null;
       if (res?.best) line.push(h('span', null, `Plays `, h('b', String(Math.round(U.d(res.playsLike)))), res.outOfReach ? '' : ` · ${res.best.club.name}`));
       else if (!onGreen) line.push(h('span', null, `To the ${pins[n] ? 'flag' : 'middle'}`));
-    } else if (course && ready(courseHole())) line.push(h('span', null, player ? 'Yardages when you’re on this hole' : 'Yardages once GPS finds you'));
-    else if (course) line.push(h('span', null, 'Hole not mapped: map it from the Map screen'));
+    } else if (course && ready(courseHole())) line.push(h('span', null, player ? 'GPS yardages when you’re on this hole' : 'GPS yardages once it finds you'));
+    else line.push(h('span', null, 'Got a yardage? Work out how it plays'));
     const nextTee = nextTeeHint();
-    const parts = [h('div', { class: 'rd-band-row' }, left, right), line.length || nextTee ? h('div', { class: 'rd-plays' }, ...line, nextTee) : null].filter(Boolean);
+    const ydBtn = h('button', { class: `rd-btn ${mine ? '' : 'flag'}`, type: 'button', onclick: () => yardageSheet() }, mine ? 'Change' : 'Yardage');
+    const parts = [h('div', { class: 'rd-band-row' }, left, right), h('div', { class: 'rd-plays' }, h('div', { class: 'rd-line-l' }, ...line), nextTee, ydBtn)];
     // GPS fixes arrive every second or so: only touch the page when the numbers change
     const text = parts.map((p) => p.textContent).join('|');
     if (text === band.dataset.text) return;
@@ -200,6 +206,206 @@ export function render(root) {
       return null;
     }
   }
+  // ---- your own yardage: rangefinder, marker post or sprinkler head ----
+  // {n, distM, elevM, elevSrc: 'map'|'hand'|null, dir: 'auto'|'dial'|'compass', rel, bearing}
+  let yd = null;
+  /** Which way the shot goes, from GPS (you to the flag) or the hole map (along the hole). */
+  function autoDirection(distM) {
+    const ch = courseHole();
+    if (!ready(ch)) return null;
+    const t = target(ch);
+    const g = gpsOnHole();
+    if (g) return { bearing: bearing(player, t.aim), src: 'gps', from: { lat: player.lat, lon: player.lon }, to: t.aim };
+    const from = alongFromEnd(ch.path, distM);
+    return { bearing: bearing(from, t.aim), src: 'map', from, to: t.aim };
+  }
+  /** Plays-like for an entered yardage, with today's wind on the shot's line. */
+  function yardage(s) {
+    const c = cond.current();
+    const windFrom = c.windFromDeg ?? 0;
+    const auto = s.dir === 'auto' ? autoDirection(s.distM) : null;
+    const brg = s.dir === 'compass' && s.bearing != null ? s.bearing : auto ? auto.bearing : (((windFrom - s.rel) % 360) + 360) % 360;
+    const rel = (((windFrom - brg) % 360) + 360) % 360;
+    let elevM = s.elevM;
+    if (s.elevSrc !== 'hand' && auto) {
+      const zb = cachedElevation(auto.from);
+      const zt = cachedElevation(auto.to);
+      if (zb != null && zt != null) elevM = zt - zb;
+    }
+    const clubs = store.fitted();
+    const res = playsLike(clubs, c, { distanceM: s.distM, elevM, bearingDeg: brg }, { windScale: store.settings().exposure });
+    return { res, rel, brg, auto, elevM, c, windFrom, known: s.dir !== 'dial' || s.relSet };
+  }
+  function yardageSheet() {
+    const x = holeOf(R());
+    const g = gpsOnHole();
+    if (!yd || yd.n !== n) {
+      const first = !(x.marks || []).length;
+      const guess = g ? g.mid : first ? x.lengthM || courseHole()?.lengthM || null : null;
+      yd = { n, distM: guess && guess < 600 * YD ? guess : 150 * YD, elevM: 0, elevSrc: null, dir: autoDirection(150 * YD) ? 'auto' : 'dial', rel: 0, relSet: false, bearing: null };
+    }
+    const s = yd;
+    let stopC = null;
+    const sh = sheet(`Hole ${x.number}: how it plays`, () => {
+      const out = h('div', { class: 'yd-res', 'aria-live': 'polite' });
+      const windRead = h('div', { class: 'wind-read' });
+      const dirNote = h('p', { class: 'hint' });
+      const dial = windDial({
+        rel: 0,
+        bearing: null,
+        onchange: (r) => {
+          s.rel = r;
+          s.relSet = true;
+          s.dir = 'dial';
+          recalc();
+        },
+      });
+      const dist = stepper({
+        id: 'yd-dist',
+        value: Math.round(U.d(s.distM)),
+        min: 5,
+        max: 650,
+        label: 'distance to the hole',
+        unit: U.dl,
+        onchange: (v) => {
+          s.distM = U.dM(v);
+          recalc();
+          heights();
+        },
+      });
+      const quick = h(
+        'div',
+        { class: 'quick' },
+        [-10, -5, 5, 10].map((d) => h('button', { type: 'button', onclick: () => dist.set(Math.round(U.d(s.distM)) + d) }, d > 0 ? `+${d}` : `−${-d}`)),
+        g ? h('button', { type: 'button', onclick: () => dist.set(Math.round(U.d(g.mid))) }, `GPS ${Math.round(U.d(g.mid))}`) : null,
+      );
+      const elevBox = h('div', { class: 'rd-opts nums', role: 'radiogroup', 'aria-label': 'Uphill or downhill' });
+      const steps = U.el === 'ft' ? [-30, -15, 0, 15, 30] : [-10, -5, 0, 5, 10];
+      const drawElev = (cur) => {
+        const v = Math.round(U.e(cur.elevM));
+        const fromMap = s.elevSrc !== 'hand' && cur.auto && cachedElevation(cur.auto.from) != null && cachedElevation(cur.auto.to) != null;
+        clear(elevBox).append(
+          ...(fromMap ? [h('button', { type: 'button', role: 'radio', 'aria-checked': 'true', 'aria-label': `From the map: ${v} ${U.el}` }, `Map ${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`)] : []),
+          ...steps.map((st) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'radio',
+                'aria-checked': String(!fromMap && v === st),
+                'aria-label': st === 0 ? 'Level' : `${Math.abs(st)} ${U.el} ${st > 0 ? 'uphill' : 'downhill'}`,
+                onclick: () => {
+                  s.elevM = U.eM(st);
+                  s.elevSrc = 'hand';
+                  recalc();
+                },
+              },
+              st === 0 ? 'Level' : st > 0 ? `+${st}` : `−${-st}`,
+            ),
+          ),
+        );
+      };
+      const compassBtn = h('button', { class: 'btn small', type: 'button' }, 'Aim with phone');
+      let heading = null;
+      compassBtn.addEventListener('click', async () => {
+        if (stopC) {
+          if (heading != null) {
+            s.bearing = heading;
+            s.dir = 'compass';
+          }
+          stopC();
+          stopC = null;
+          compassBtn.textContent = 'Aim with phone';
+          recalc();
+          return;
+        }
+        stopC = await startCompass(
+          (hd) => {
+            heading = hd;
+            compassBtn.textContent = `Lock ${Math.round(hd)}° ${compassPoint(hd)}`;
+          },
+          (msg) => {
+            toast(msg, 3500);
+            stopC?.();
+            stopC = null;
+            compassBtn.textContent = 'Aim with phone';
+          },
+        );
+        compassBtn.textContent = 'Point at the flag…';
+      });
+      const autoBtn = h('button', { class: 'btn small', type: 'button', onclick: () => ((s.dir = 'auto'), recalc()) }, g ? 'Use GPS' : 'Use the map');
+      function heights() {
+        const a = autoDirection(s.distM);
+        if (a && s.elevSrc !== 'hand') elevationOf([a.from, a.to]).then(recalc);
+      }
+      function recalc() {
+        const y = yardage(s);
+        const { res, rel, brg, c, windFrom } = y;
+        const ws = res.wind.speedMs;
+        dial.set(rel, s.dir !== 'dial' || c.source !== 'manual' ? brg : null);
+        clear(windRead).append(
+          h('b', ws < 0.9 ? 'Calm' : `${Math.round(U.w(ws))} ${U.wl}`),
+          h('span', { class: 'mute' }, ws < 0.9 ? 'No wind to allow for' : `${windWords(ws, windFrom, brg)} · from ${clockText(rel)}`),
+          ws >= 0.9 ? h('div', { class: 'small mute' }, `${Math.round(U.w(Math.abs(res.wind.along)))} ${res.wind.along < 0 ? 'into' : 'behind'}, ${Math.round(U.w(Math.abs(res.wind.across)))} across`) : null,
+        );
+        dirNote.textContent =
+          ws < 0.9
+            ? ''
+            : s.dir === 'auto' && y.auto
+              ? y.auto.src === 'gps'
+                ? 'Direction: from you to the flag, by GPS. Drag the arrow to change it.'
+                : 'Direction: along the hole from the course map, from about where this yardage puts you. Drag the arrow if your line is different.'
+              : s.dir === 'compass'
+                ? `Direction: aimed with the phone, ${Math.round(s.bearing)}° ${compassPoint(s.bearing)}.`
+                : s.relSet
+                  ? 'Direction: set by hand.'
+                  : 'Which way is it blowing on this shot? Drag the arrow to where the wind comes from (the flag is at the top), or aim the phone at the flag. Until then it’s taken as straight into you.';
+        autoBtn.hidden = s.dir === 'auto' || !autoDirection(s.distM);
+        drawElev(y);
+        clear(out).append(
+          h(
+            'div',
+            { class: 'yd-top' },
+            h('div', null, h('div', { class: 'label' }, 'Plays like'), h('div', { class: 'yd-big num' }, String(Math.round(U.d(res.playsLike))), h('small', U.dl))),
+            h(
+              'div',
+              { class: 'yd-side' },
+              res.outOfReach
+                ? [h('div', { class: 'club' }, 'Out of reach'), h('div', { class: 'sub' }, `${res.best.club.name} carries ${Math.round(U.d(res.best.carry))} today`)]
+                : res.best
+                  ? [h('div', { class: 'club' }, res.best.club.name), h('div', { class: 'sub' }, landsText(res.best.diff, U).replace(/^./, (m) => m.toUpperCase())), h('div', { class: 'sub' }, aimText(res.aim, U))]
+                  : h('div', { class: 'sub' }, 'Add your clubs in Bag'),
+              res.gust ? h('div', { class: 'sub' }, `Gusts: plays ${Math.round(U.d(res.gust.playsLike))}`) : null,
+            ),
+          ),
+          h('div', { class: 'chips' }, effectChip('Wind', res.effect.wind, U), effectChip('Slope', res.effect.slope, U), effectChip('Air', res.effect.air, U)),
+        );
+      }
+      recalc();
+      heights();
+      return h(
+        'div',
+        { class: 'stack' },
+        out,
+        h('div', null, h('label', { class: 'field-label', htmlFor: 'yd-dist' }, 'Distance to the hole: rangefinder, marker post or sprinkler head'), dist, quick),
+        h('div', null, h('span', { class: 'field-label' }, `Uphill or downhill (${U.el})`), elevBox),
+        h('div', null, h('span', { class: 'field-label' }, 'Wind on this shot'), h('div', { class: 'dial-wrap' }, dial, h('div', { class: 'stack' }, windRead, h('div', { class: 'row' }, compassBtn, autoBtn))), dirNote),
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { class: 'btn pri', type: 'button', onclick: () => sh.close() }, 'Done'),
+          h('button', { class: 'btn ghost', type: 'button', onclick: () => ((yd = null), sh.close()) }, 'Clear'),
+        ),
+      );
+    });
+    sh.done.then(() => {
+      stopC?.();
+      band.dataset.text = '';
+      paintBand();
+      if (tracking) paintMarkSub();
+    });
+  }
+
   /** Standing on the next tee with this hole scored: offer to move on. */
   function nextTeeHint() {
     const r = R();
@@ -438,12 +644,14 @@ export function render(root) {
     } else if (gpsOk && !course) {
       pos = { lat: player.lat, lon: player.lon, acc: player.acc ?? null }; // for smart distances
     }
+    if (distM == null && yd && yd.n === n) distM = yd.distM; // the number they just entered
     if (distM == null && i === 0) distM = x.lengthM || ch?.lengthM || null;
     if (distM == null && i > 0) distM = x.marks[i - 1].distM * 0.3;
     const club = distM ? guessClub(store.fitted(), lie, distM, x.par, i, airState(cond.current())) : null;
     return { lie, distM, pos, club, src };
   }
   function addMark(s) {
+    if (yd && yd.n === n) yd = null; // that yardage was for this shot
     change((r, x) => {
       x.marks = x.marks || [];
       const c = cond.current();

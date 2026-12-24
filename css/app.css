@@ -36,6 +36,7 @@ button{cursor:pointer}
 .mute{color:var(--mute)}
 .small{font-size:14px}
 .hide{display:none!important}
+[hidden]{display:none!important}
 
 /* layout */
 .wrap{max-width:1100px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left,0px))}
@@ -299,6 +300,15 @@ body.round-mode #toast{bottom:calc(90px + env(safe-area-inset-bottom,0px))}
 .rd-yds b{font-size:50px;color:var(--flag);line-height:.85;font-weight:700}
 .rd-plays{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px;color:var(--deep-mute);min-height:38px}
 .rd-plays b{color:var(--flag);font-family:var(--c);font-size:21px}
+.rd-line-l{flex:1 1 160px}
+.yd-res{background:var(--deep);color:var(--deep-ink);border-radius:var(--r);padding:14px 16px;display:grid;gap:10px}
+.yd-res .label{font-size:14px;color:var(--deep-mute)}
+.yd-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.yd-big{font-weight:700;font-size:64px;line-height:.9;color:var(--flag)}
+.yd-big small{font-size:16px;color:var(--deep-mute);margin-left:4px;font-weight:600}
+.yd-side{text-align:right;display:grid;gap:2px}
+.yd-side .club{font-family:var(--c);font-weight:600;font-size:26px;line-height:1.1}
+.yd-side .sub{color:var(--deep-mute);font-size:14.5px}
 .rd-body{display:grid;gap:18px;padding-top:16px;padding-bottom:20px}
 .rd-body.rd-in-r{animation:rd-in-r .22s ease-out}
 .rd-body.rd-in-l{animation:rd-in-l .22s ease-out}
