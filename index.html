@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pin High</title>
+<meta name="claude:search" content="Pin High is a golf caddie app that works out how far a shot really plays. It flies your own clubs through a physics model of the ball with today's wind, temperature, air pressure and slope, then tells you the plays-like yardage, the club and where to aim. It also maps golf courses from OpenStreetMap for GPS yardages and tracks rounds with strokes gained. Deep fairway green with flag-yellow numbers.">
+<meta name="description" content="Golf caddie that works out how far each shot really plays: wind, temperature, altitude and slope, flown through a ball-flight model of your own clubs.">
+<meta name="theme-color" content="#0c3324">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#shot" aria-label="Pin High home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22V2.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 3h11l-3 4 3 4H7z" fill="#ffd23f"/><ellipse cx="6" cy="22" rx="5" ry="1.2" fill="currentColor" opacity=".35"/></svg>
+      Pin High
+    </a>
+    <div class="status" id="status"></div>
+  </div>
+</header>
+<main id="view" tabindex="-1"></main>
+<nav class="tabs" aria-label="Main">
+  <div class="in">
+    <a href="#shot" data-tab="shot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V3"/><path d="M6 4h11l-3 4 3 4H6"/><path d="M2 21h8"/></svg>Shot</a>
+    <a href="#course" data-tab="course"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>Course</a>
+    <a href="#stats" data-tab="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20h16"/><path d="M7 16V9"/><path d="M12 16V5"/><path d="M17 16v-4"/></svg>Rounds</a>
+    <a href="#bag" data-tab="bag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8h8l1 13H7z"/><path d="M9 8 7 2.5"/><path d="M12 8V2"/><path d="m15 8 3-5"/></svg>Bag</a>
+    <a href="#learn" data-tab="learn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18c4-9 9-13 18-13"/><circle cx="3.5" cy="18.5" r="1.5"/><path d="M14 5h7v7"/></svg>Learn</a>
+  </div>
+</nav>
+<noscript><p style="padding:20px">Pin High needs JavaScript.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
