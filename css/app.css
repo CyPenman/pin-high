@@ -303,6 +303,12 @@ body.round-mode #toast{bottom:calc(90px + env(safe-area-inset-bottom,0px))}
 .rd-line-l{flex:1 1 160px}
 .yd-res{background:var(--deep);color:var(--deep-ink);border-radius:var(--r);padding:14px 16px;display:grid;gap:10px}
 .yd-res .label{font-size:14px;color:var(--deep-mute)}
+.yd-prompt{font-size:16px;color:var(--deep-ink);padding:6px 0 4px}
+.yd-in{display:flex;align-items:baseline;justify-content:center;gap:8px;border:2px solid var(--line);border-radius:14px;background:var(--bg);padding:4px 16px;cursor:text}
+.yd-in:focus-within{border-color:var(--flag)}
+.yd-in input{width:4.2ch;border:0;background:transparent;text-align:center;font-family:var(--c);font-weight:700;font-size:44px;line-height:1.15;padding:0;color:var(--ink);outline:none}
+.yd-in input::placeholder{color:var(--mute);opacity:.45}
+.yd-in .unit{font-size:16px;color:var(--mute)}
 .yd-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
 .yd-big{font-weight:700;font-size:64px;line-height:.9;color:var(--flag)}
 .yd-big small{font-size:16px;color:var(--deep-mute);margin-left:4px;font-weight:600}
@@ -343,6 +349,9 @@ body.round-mode #toast{bottom:calc(90px + env(safe-area-inset-bottom,0px))}
 .rd-opts.wrap5{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}
 .rd-opts button{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:15px;padding:0 4px;touch-action:manipulation}
 .rd-opts.nums button{font-family:var(--c);font-size:21px;font-weight:700}
+.rd-opts button.is-map{position:relative;padding-bottom:10px}
+.rd-opts button.is-map::after{content:'map';position:absolute;bottom:4px;left:0;right:0;font:600 9.5px/1 Barlow,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
+.sheet-body .hint{font-size:14px;color:var(--mute);margin-top:8px}
 .rd-opts.need button{border-color:color-mix(in srgb,var(--flag) 70%,var(--line))}
 .rd-opts button[aria-checked=true]{background:var(--sel);border-color:var(--sel);color:var(--sel-ink)}
 .rd-pen{display:flex;align-items:center;gap:8px}

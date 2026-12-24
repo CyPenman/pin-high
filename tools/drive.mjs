@@ -95,6 +95,7 @@ await shot('09b-round-setup');
 await page.click('.sheet button:has-text("Start round")');
 await page.waitForSelector('.rd-nums');
 await page.waitForTimeout(1500);
+if (!(await page.locator('.rd-plays:has-text("Middle plays")').count())) errors.push('GPS plays-like should say it is to the middle of the green');
 await shot('10-round-hole1');
 // tee shot by GPS, walk to the ball, second shot by GPS, then two putts from 15 ft
 await page.click('.rd-mark');
@@ -142,6 +143,8 @@ await shot('10d-round-hole3');
 // your own yardage on a hole you're not standing on: direction from the hole map
 await page.click('.rd-plays button:has-text("Yardage")');
 await page.waitForSelector('#yd-dist');
+if ((await page.evaluate(() => document.activeElement?.id)) !== 'yd-dist') errors.push('yardage: the number box should be ready to type into');
+if (!(await page.locator('.yd-prompt').count())) errors.push('yardage: should start empty, asking for your number');
 await page.fill('#yd-dist', '152');
 await page.press('#yd-dist', 'Enter');
 await page.waitForTimeout(400);

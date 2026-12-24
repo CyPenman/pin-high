@@ -175,15 +175,15 @@ export function render(root) {
       );
     }
     const line = [];
-    const mine = yd && yd.n === n ? yardage(yd) : null;
+    const mine = yd && yd.n === n && yd.distM ? yardage(yd) : null;
     if (mine) {
       // the player's own number (rangefinder, marker post) wins over GPS
       const res = mine.res;
       line.push(h('span', null, 'Your ', h('b', String(Math.round(U.d(yd.distM)))), ' plays ', h('b', String(Math.round(U.d(res.playsLike)))), res.outOfReach ? ' · out of reach' : res.best ? ` · ${res.best.club.name}` : ''));
     } else if (g) {
       const res = !onGreen && g.mid > 25 * YD ? playsLikeFrom(g) : null;
-      if (res?.best) line.push(h('span', null, `Plays `, h('b', String(Math.round(U.d(res.playsLike)))), res.outOfReach ? '' : ` · ${res.best.club.name}`));
-      else if (!onGreen) line.push(h('span', null, `To the ${pins[n] ? 'flag' : 'middle'}`));
+      if (res?.best) line.push(h('span', null, `${pins[n] ? 'Flag' : 'Middle'} plays `, h('b', String(Math.round(U.d(res.playsLike)))), res.outOfReach ? '' : ` · ${res.best.club.name}`));
+      else if (!onGreen) line.push(h('span', null, `GPS to the ${pins[n] ? 'flag' : 'middle'}`));
     } else if (course && ready(courseHole())) line.push(h('span', null, player ? 'GPS yardages when you’re on this hole' : 'GPS yardages once it finds you'));
     else line.push(h('span', null, 'Got a yardage? Work out how it plays'));
     const nextTee = nextTeeHint();
@@ -239,11 +239,8 @@ export function render(root) {
   function yardageSheet() {
     const x = holeOf(R());
     const g = gpsOnHole();
-    if (!yd || yd.n !== n) {
-      const first = !(x.marks || []).length;
-      const guess = g ? g.mid : first ? x.lengthM || courseHole()?.lengthM || null : null;
-      yd = { n, distM: guess && guess < 600 * YD ? guess : 150 * YD, elevM: 0, elevSrc: null, dir: autoDirection(150 * YD) ? 'auto' : 'dial', rel: 0, relSet: false, bearing: null };
-    }
+    // your number (rangefinder, marker post) is the one that counts: start empty, ready to type
+    if (!yd || yd.n !== n) yd = { n, distM: null, elevM: 0, elevSrc: null, dir: autoDirection(150 * YD) ? 'auto' : 'dial', rel: 0, relSet: false, bearing: null };
     const s = yd;
     let stopC = null;
     const sh = sheet(`Hole ${x.number}: how it plays`, () => {
@@ -260,24 +257,48 @@ export function render(root) {
           recalc();
         },
       });
-      const dist = stepper({
+      // a plain number box: the phone's number pad comes up, and the result follows each digit
+      const input = h('input', {
         id: 'yd-dist',
-        value: Math.round(U.d(s.distM)),
-        min: 5,
-        max: 650,
-        label: 'distance to the hole',
-        unit: U.dl,
-        onchange: (v) => {
-          s.distM = U.dM(v);
-          recalc();
-          heights();
-        },
+        type: 'text',
+        inputMode: 'numeric',
+        pattern: '[0-9]*',
+        autocomplete: 'off',
+        enterKeyHint: 'done',
+        placeholder: g ? String(Math.round(U.d(g.mid))) : '–',
+        value: s.distM ? String(Math.round(U.d(s.distM))) : '',
+        'aria-label': `Distance to the flag in ${U.dl}`,
       });
+      const setDist = (v) => {
+        s.distM = v >= 5 && v <= 650 ? U.dM(v) : null;
+        recalc();
+        heights();
+      };
+      input.addEventListener('input', () => setDist(parseInt(input.value.replace(/[^0-9]/g, ''), 10)));
+      input.addEventListener('keydown', (e) => e.key === 'Enter' && input.blur());
+      const bump = (d) => {
+        const base = s.distM ? Math.round(U.d(s.distM)) : g ? Math.round(U.d(g.mid)) : 150;
+        input.value = String(Math.max(5, base + d));
+        setDist(parseInt(input.value, 10));
+      };
+      const dist = h('label', { class: 'yd-in' }, input, h('span', { class: 'unit' }, U.dl));
       const quick = h(
         'div',
         { class: 'quick' },
-        [-10, -5, 5, 10].map((d) => h('button', { type: 'button', onclick: () => dist.set(Math.round(U.d(s.distM)) + d) }, d > 0 ? `+${d}` : `−${-d}`)),
-        g ? h('button', { type: 'button', onclick: () => dist.set(Math.round(U.d(g.mid))) }, `GPS ${Math.round(U.d(g.mid))}`) : null,
+        [-10, -5, 5, 10].map((d) => h('button', { type: 'button', onclick: () => bump(d) }, d > 0 ? `+${d}` : `−${-d}`)),
+        g
+          ? h(
+              'button',
+              {
+                type: 'button',
+                onclick: () => {
+                  input.value = String(Math.round(U.d(g.mid)));
+                  setDist(parseInt(input.value, 10));
+                },
+              },
+              `GPS ${Math.round(U.d(g.mid))} (${pins[n] ? 'flag' : 'middle'})`,
+            )
+          : null,
       );
       const elevBox = h('div', { class: 'rd-opts nums', role: 'radiogroup', 'aria-label': 'Uphill or downhill' });
       const steps = U.el === 'ft' ? [-30, -15, 0, 15, 30] : [-10, -5, 0, 5, 10];
@@ -285,7 +306,7 @@ export function render(root) {
         const v = Math.round(U.e(cur.elevM));
         const fromMap = s.elevSrc !== 'hand' && cur.auto && cachedElevation(cur.auto.from) != null && cachedElevation(cur.auto.to) != null;
         clear(elevBox).append(
-          ...(fromMap ? [h('button', { type: 'button', role: 'radio', 'aria-checked': 'true', 'aria-label': `From the map: ${v} ${U.el}` }, `Map ${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`)] : []),
+          ...(fromMap ? [h('button', { type: 'button', role: 'radio', class: 'is-map', 'aria-checked': 'true', 'aria-label': `From the terrain map: ${v} ${U.el}` }, `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`)] : []),
           ...steps.map((st) =>
             h(
               'button',
@@ -335,11 +356,11 @@ export function render(root) {
       });
       const autoBtn = h('button', { class: 'btn small', type: 'button', onclick: () => ((s.dir = 'auto'), recalc()) }, g ? 'Use GPS' : 'Use the map');
       function heights() {
-        const a = autoDirection(s.distM);
+        const a = autoDirection(s.distM || 150 * YD);
         if (a && s.elevSrc !== 'hand') elevationOf([a.from, a.to]).then(recalc);
       }
       function recalc() {
-        const y = yardage(s);
+        const y = yardage({ ...s, distM: s.distM || 150 * YD });
         const { res, rel, brg, c, windFrom } = y;
         const ws = res.wind.speedMs;
         dial.set(rel, s.dir !== 'dial' || c.source !== 'manual' ? brg : null);
@@ -360,8 +381,12 @@ export function render(root) {
                 : s.relSet
                   ? 'Direction: set by hand.'
                   : 'Which way is it blowing on this shot? Drag the arrow to where the wind comes from (the flag is at the top), or aim the phone at the flag. Until then it’s taken as straight into you.';
-        autoBtn.hidden = s.dir === 'auto' || !autoDirection(s.distM);
+        autoBtn.hidden = s.dir === 'auto' || !autoDirection(s.distM || 150 * YD);
         drawElev(y);
+        if (!s.distM) {
+          clear(out).append(h('div', { class: 'label' }, 'Plays like'), h('p', { class: 'yd-prompt' }, `Type your yardage to the flag below${g ? `, or use GPS (${pins[n] ? 'to the flag you placed' : 'to the middle of the green'})` : ''}.`));
+          return;
+        }
         clear(out).append(
           h(
             'div',
@@ -387,8 +412,8 @@ export function render(root) {
         'div',
         { class: 'stack' },
         out,
-        h('div', null, h('label', { class: 'field-label', htmlFor: 'yd-dist' }, 'Distance to the hole: rangefinder, marker post or sprinkler head'), dist, quick),
-        h('div', null, h('span', { class: 'field-label' }, `Uphill or downhill (${U.el})`), elevBox),
+        h('div', null, h('label', { class: 'field-label', htmlFor: 'yd-dist' }, 'Your yardage to the flag: rangefinder, marker post or sprinkler head'), dist, quick),
+        h('div', null, h('span', { class: 'field-label' }, `Uphill or downhill (${U.el})`), elevBox, h('p', { class: 'hint' }, 'If your rangefinder’s slope mode is on, type the straight-line number: Pin High adds the slope itself.')),
         h('div', null, h('span', { class: 'field-label' }, 'Wind on this shot'), h('div', { class: 'dial-wrap' }, dial, h('div', { class: 'stack' }, windRead, h('div', { class: 'row' }, compassBtn, autoBtn))), dirNote),
         h(
           'div',
@@ -398,7 +423,9 @@ export function render(root) {
         ),
       );
     });
+    sh.el.querySelector('#yd-dist')?.focus({ preventScroll: true });
     sh.done.then(() => {
+      if (yd && !yd.distM) yd = null;
       stopC?.();
       band.dataset.text = '';
       paintBand();
@@ -644,7 +671,7 @@ export function render(root) {
     } else if (gpsOk && !course) {
       pos = { lat: player.lat, lon: player.lon, acc: player.acc ?? null }; // for smart distances
     }
-    if (distM == null && yd && yd.n === n) distM = yd.distM; // the number they just entered
+    if (distM == null && yd && yd.n === n && yd.distM) distM = yd.distM; // the number they just entered
     if (distM == null && i === 0) distM = x.lengthM || ch?.lengthM || null;
     if (distM == null && i > 0) distM = x.marks[i - 1].distM * 0.3;
     const club = distM ? guessClub(store.fitted(), lie, distM, x.par, i, airState(cond.current())) : null;
