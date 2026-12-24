@@ -11,6 +11,7 @@
     "calibrate": "node tools/calibrate.mjs",
     "check-fit": "node tools/calibrate.mjs --check",
     "icons": "node tools/make-icons.mjs",
-    "drive": "node tools/drive.mjs http://127.0.0.1:8000/ shots"
+    "drive": "node tools/drive.mjs http://127.0.0.1:8000/ shots",
+    "audit-phone": "node tools/audit-phone.mjs http://127.0.0.1:8000/ shots/phone"
   }
 }

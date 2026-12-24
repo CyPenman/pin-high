@@ -217,7 +217,8 @@ Everything is in the browser's localStorage on the phone: settings, bag, rounds,
 
 - `node --test tests/*.test.mjs`: 33 unit tests covering air density, the wind profile, the fit to TrackMan, time-step independence, club fitting, plays-like (reference conditions, wind, slope, temperature, altitude, crosswind, gusts), published wind studies, geometry (distance, bearing, green depths, hazards), OSM parsing (multipolygons, flipped holes, numbering, storage round trip, the bounding-box fallback, a server timeout), weather parsing, the best-time-to-play window, and strokes gained (baseline values, telescoping totals, penalties, categories, round stats, sample rounds).
 - `tools/drive.mjs` drives every screen in Chromium at phone size with Open-Meteo and Overpass answered from fixtures in their own response formats: live weather, a course search, a hole map, logging and finishing a hole, the rounds analysis, Learn and Settings. It fails on any page error.
-- Checked at 412 px (phone), 1280 px (desktop), light and dark, and offline (service worker) with the network cut.
+- `tools/audit-phone.mjs` runs every screen and state as a Samsung Galaxy S23 (360 × 780 CSS pixels), upright and sideways, and fails if a number box is clipped, anything runs off the screen or the page scrolls sideways. It caught the first version's club carry boxes, squeezed to 9 px in portrait.
+- Checked at 320, 360 and 412 px (phones), 1280 px (desktop), light and dark, and offline (service worker) with the network cut.
 - **Not yet checked against the live services.** The build sandbox could not reach Open-Meteo or Overpass, so those integrations are tested against fixtures in the services' documented response formats. The first real course search is the moment to watch.
 
 ## 12. Limits and next steps

@@ -57,6 +57,7 @@ node tools/build-sw.mjs              # run after changing any app file: refreshe
 node tools/calibrate.mjs --check     # show the flight model against the TrackMan tables
 node tools/calibrate.mjs             # refit the aerodynamic constants
 node tools/drive.mjs http://127.0.0.1:8000/ shots   # drive every screen in Chromium with fixture data, save screenshots
+node tools/audit-phone.mjs http://127.0.0.1:8000/       # every screen as a Galaxy S23, upright and sideways: clipped boxes, overflow
 ```
 
 Layout:
