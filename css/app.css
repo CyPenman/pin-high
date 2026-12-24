@@ -89,16 +89,23 @@ button{cursor:pointer}
 .btn:disabled{opacity:.45;cursor:default}
 .btn.block{width:100%}
 .icon-btn{width:44px;height:44px;border-radius:999px;border:0;background:transparent;font-size:20px;display:inline-grid;place-items:center}
-.stepper{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;align-items:stretch;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.stepper{display:grid;grid-template-columns:56px minmax(64px,1fr) 56px;align-items:stretch;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .stepper .step{border:0;background:transparent;font-size:30px;font-weight:500;line-height:1;min-height:58px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .stepper .step:active{background:var(--card2)}
-.step-field{display:flex;align-items:baseline;justify-content:center;gap:6px;border-left:1px solid var(--line);border-right:1px solid var(--line)}
-.step-field input{width:100%;max-width:150px;border:0;background:transparent;text-align:center;font-family:var(--c);font-weight:600;font-size:38px;padding:4px 0;-moz-appearance:textfield;appearance:textfield}
+.step-field{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 0 5px;border-left:1px solid var(--line);border-right:1px solid var(--line);cursor:text}
+.step-field input{width:100%;border:0;background:transparent;text-align:center;font-family:var(--c);font-weight:600;font-size:clamp(30px,9vw,38px);line-height:1.05;padding:2px 0 0;-moz-appearance:textfield;appearance:textfield}
 .step-field input::-webkit-outer-spin-button,.step-field input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-.step-field .unit{color:var(--mute);font-size:15px;white-space:nowrap}
-.stepper.sm .step{min-height:46px;font-size:24px}
+.step-field .unit{color:var(--mute);font-size:13px;line-height:1;white-space:nowrap}
+.stepper.sm .step{min-height:50px;font-size:24px}
 .stepper.sm .step-field input{font-size:26px}
-.stepper.sm{grid-template-columns:48px minmax(0,1fr) 48px}
+.stepper.sm{grid-template-columns:44px minmax(56px,1fr) 44px}
+/* a club and its carry: name, stepper, remove */
+.clubrow{display:grid;grid-template-columns:44px minmax(0,300px) 40px;gap:6px;align-items:center}
+.clubrow .code{font-family:var(--c);font-weight:700;font-size:24px;line-height:1}
+.clubrow .icon-btn{width:40px}
+/* a stepper with a button beside it that drops underneath when there is no room */
+.with-btn{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.with-btn>.grow{flex:1 1 200px}
 .seg{display:inline-flex;flex-wrap:wrap;background:var(--card2);border-radius:999px;padding:4px;gap:2px}
 .seg button{border:0;background:transparent;border-radius:999px;min-height:38px;padding:0 14px;font-size:14px;font-weight:500;color:var(--mute)}
 .seg button[aria-checked=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}

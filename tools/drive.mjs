@@ -127,5 +127,20 @@ await page.goto(base + '#prefs');
 await page.waitForSelector('h1');
 await shot('16-settings');
 
+// portrait on a small phone: every number box must show its whole value
+for (const width of [320, 360]) {
+  await page.setViewportSize({ width, height: 760 });
+  for (const hash of ['#shot', '#bag', '#course']) {
+    await page.goto(base + hash);
+    await page.waitForTimeout(500);
+    const bad = await page.$$eval('.stepper input', (els) =>
+      els.filter((i) => i.getBoundingClientRect().width < 48 || i.scrollWidth > i.clientWidth).map((i) => `${i.id} ${Math.round(i.getBoundingClientRect().width)}px`),
+    );
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (bad.length) errors.push(`layout ${width}px ${hash}: number boxes too narrow: ${bad.join(', ')}`);
+    if (over > 0) errors.push(`layout ${width}px ${hash}: page is ${over}px wider than the screen`);
+  }
+}
+
 console.log(errors.length ? `ERRORS:\n${errors.join('\n')}` : 'no page errors');
 await browser.close();

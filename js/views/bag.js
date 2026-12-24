@@ -98,11 +98,11 @@ export function render(root) {
       clubsBox.append(
         h(
           'div',
-          { class: 'row', style: { flexWrap: 'nowrap' } },
-          h('div', { style: { width: '108px', flex: 'none' } }, h('b', t.name)),
+          { class: 'clubrow' },
+          h('span', { class: 'code', title: t.name, 'aria-hidden': 'true' }, t.short),
           h(
             'div',
-            { style: { flex: '1' } },
+            null,
             stepper({
               id: `carry-${t.id}`,
               value: Math.round(U.d(entry.carryM)),

@@ -126,7 +126,7 @@ export function logger(el, o) {
         ),
       ),
       h('span', { class: 'field-label', style: { marginTop: '8px' } }, onGreen ? 'Putt length (pace it out: one big step ≈ 3 ft)' : 'Distance to the hole'),
-      auto != null && !onGreen ? h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('div', { style: { flex: '1' } }, dStep), h('button', { class: 'btn small', onclick: () => ((edited = false), draw()) }, 'Use GPS')) : dStep,
+      auto != null && !onGreen ? h('div', { class: 'with-btn' }, h('div', { class: 'grow' }, dStep), h('button', { class: 'btn small', onclick: () => ((edited = false), draw()) }, 'Use GPS')) : dStep,
       h(
         'div',
         { class: 'row', style: { marginTop: '10px' } },
