@@ -180,6 +180,8 @@ Parsing:
 - Multipolygon greens and bunkers are stitched from their member ways into rings.
 - Each hole line is matched to the green containing (or nearest) its end. Lines drawn the wrong way (green to tee) are flipped when their start is the one on a green.
 - Holes are numbered from `ref`, duplicates dropped, and a missing par guessed from length.
+- If Overpass has no area for the boundary (it builds areas only for some ways, and with a delay for new ones), the app asks again for everything in the boundary's bounding box and keeps what lies inside the outline.
+- A timeout or overload reported by Overpass sends the request to a second public server.
 - The course is stored compactly (6-decimal coordinate pairs) for offline use.
 
 Yardages (`js/lib/geo.js`, a local flat projection, accurate well under a metre over a course):
@@ -213,9 +215,10 @@ Everything is in the browser's localStorage on the phone: settings, bag, rounds,
 
 ## 11. Testing
 
-- `node --test tests/*.test.mjs`: 31 unit tests covering air density, the wind profile, the fit to TrackMan, time-step independence, club fitting, plays-like (reference conditions, wind, slope, temperature, altitude, crosswind, gusts), published wind studies, geometry (distance, bearing, green depths, hazards), OSM parsing (multipolygons, flipped holes, numbering, storage round trip), weather parsing, the best-time-to-play window, and strokes gained (baseline values, telescoping totals, penalties, categories, round stats, sample rounds).
+- `node --test tests/*.test.mjs`: 33 unit tests covering air density, the wind profile, the fit to TrackMan, time-step independence, club fitting, plays-like (reference conditions, wind, slope, temperature, altitude, crosswind, gusts), published wind studies, geometry (distance, bearing, green depths, hazards), OSM parsing (multipolygons, flipped holes, numbering, storage round trip, the bounding-box fallback, a server timeout), weather parsing, the best-time-to-play window, and strokes gained (baseline values, telescoping totals, penalties, categories, round stats, sample rounds).
 - `tools/drive.mjs` drives every screen in Chromium at phone size with Open-Meteo and Overpass answered from fixtures in their own response formats: live weather, a course search, a hole map, logging and finishing a hole, the rounds analysis, Learn and Settings. It fails on any page error.
-- Checked at 412 px (phone), 1280 px (desktop), light and dark.
+- Checked at 412 px (phone), 1280 px (desktop), light and dark, and offline (service worker) with the network cut.
+- **Not yet checked against the live services.** The build sandbox could not reach Open-Meteo or Overpass, so those integrations are tested against fixtures in the services' documented response formats. The first real course search is the moment to watch.
 
 ## 12. Limits and next steps
 

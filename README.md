@@ -52,7 +52,7 @@ No build step and no dependencies.
 
 ```bash
 python3 -m http.server 8000          # then open http://localhost:8000
-node --test tests/*.test.mjs         # 31 unit tests: physics, fit, plays-like, geometry, OSM, strokes gained, weather
+node --test tests/*.test.mjs         # 33 unit tests: physics, fit, plays-like, geometry, OSM, strokes gained, weather
 node tools/build-sw.mjs              # run after changing any app file: refreshes the offline file list
 node tools/calibrate.mjs --check     # show the flight model against the TrackMan tables
 node tools/calibrate.mjs             # refit the aerodynamic constants

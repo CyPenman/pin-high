@@ -124,3 +124,36 @@ test('best time to play prefers calm, dry daylight hours', async () => {
   assert.ok(start >= 11 && start <= 12, `starts ${start}h`);
   assert.ok(pw.hours.every((x) => new Date(x.t).getHours() >= 7 && new Date(x.t).getHours() <= 19));
 });
+
+test('loading falls back to the bounding box when the area index has nothing', async () => {
+  const { loadCourse } = await import('../js/lib/osm.js');
+  const full = courseResponse();
+  const courseEl = full.elements.find((e) => e.id === 4242);
+  // a neighbouring course's green just outside the boundary must be left out
+  const stray = { type: 'way', id: 9, tags: { golf: 'green' }, geometry: [{ lat: 56.3, lon: -2.9 }, { lat: 56.3001, lon: -2.9 }, { lat: 56.3001, lon: -2.9001 }, { lat: 56.3, lon: -2.9 }] };
+  const bodies = [];
+  const fetchImpl = async (url, init) => {
+    const q = decodeURIComponent(init.body);
+    bodies.push(q);
+    const json = q.includes('map_to_area') ? { elements: [courseEl], remark: '' } : { elements: [...full.elements.filter((e) => e.id !== 4242), stray] };
+    return { ok: true, json: async () => json };
+  };
+  const c = await loadCourse({ id: 'way/4242', name: 'Seaward Links', center: ORIGIN }, fetchImpl);
+  assert.equal(bodies.length, 2, 'two queries');
+  assert.match(bodies[1], /way\["golf"\]\(\d/);
+  assert.equal(c.holes.length, 4);
+  assert.equal(c.greens.length, 4, 'stray green outside the boundary dropped');
+});
+
+test('an Overpass timeout remark is an error, and the second server is tried', async () => {
+  const { findCourses } = await import('../js/lib/osm.js');
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    if (urls.length === 1) return { ok: true, json: async () => ({ elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 26 seconds.' }) };
+    return { ok: true, json: async () => courseListResponse() };
+  };
+  const list = await findCourses(ORIGIN.lat, ORIGIN.lon, 20000, fetchImpl);
+  assert.equal(urls.length, 2);
+  assert.equal(list[0].name, 'Seaward Links');
+});

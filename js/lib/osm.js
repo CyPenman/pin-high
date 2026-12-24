@@ -1,7 +1,7 @@
 // Golf courses from OpenStreetMap (© OpenStreetMap contributors, ODbL) via the Overpass API.
 // Mappers draw holes (tee-to-green lines with par), greens, tees, fairways, bunkers and water
 // for many courses; this turns that into a course the app can play.
-import { distance, distanceToPolygon, pointInPolygon, centroid, bearing } from './geo.js';
+import { distance, distanceToPolygon, pointInPolygon, centroid, bearing, bounds } from './geo.js';
 
 export const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
@@ -15,7 +15,10 @@ async function overpass(query, fetchImpl = globalThis.fetch) {
         body: `data=${encodeURIComponent(query)}`,
       });
       if (!res.ok) throw new Error(`Map server said ${res.status}`);
-      return await res.json();
+      const j = await res.json();
+      // Overpass reports timeouts and overload as a remark with no elements
+      if (j.remark && !(j.elements || []).length && /error|timed out|out of memory/i.test(j.remark)) throw new Error('Map server is busy');
+      return j;
     } catch (e) {
       lastErr = e;
     }
@@ -57,10 +60,33 @@ export function courseQuery(id) {
   return `[out:json][timeout:60];${sel}->.c;.c out geom;.c map_to_area->.a;(way["golf"](area.a);relation["golf"](area.a);node["golf"](area.a);way["natural"="water"](area.a););out geom;`;
 }
 
-/** Load a course's features. */
+export function bboxQuery(b) {
+  const box = `${b.s},${b.w},${b.n},${b.e}`;
+  return `[out:json][timeout:60];(way["golf"](${box});relation["golf"](${box});node["golf"](${box});way["natural"="water"](${box}););out geom;`;
+}
+
+/**
+ * Load a course's features: everything inside its boundary. If Overpass has no area for the
+ * boundary (unnamed or freshly mapped courses), fall back to the boundary's bounding box and
+ * keep what lies inside the outline.
+ */
 export async function loadCourse(entry, fetchImpl) {
   const j = await overpass(courseQuery(entry.id), fetchImpl);
-  return parseCourse(j, entry);
+  const course = parseCourse(j, entry);
+  if (course.holes.length || !course.boundary) return course;
+  const pad = 0.0006; // about 60 m
+  const b = bounds(course.boundary);
+  const j2 = await overpass(bboxQuery({ s: b.s - pad, w: b.w - pad, n: b.n + pad, e: b.e + pad }), fetchImpl);
+  const inside = (pts) => pts.some((p) => pointInPolygon(p, course.boundary));
+  const keep = (j2.elements || []).filter((e) => {
+    if (e.type === 'node') return inside([e]);
+    if (e.type === 'way') return e.geometry && inside(e.tags?.golf === 'hole' ? [e.geometry[0], e.geometry[e.geometry.length - 1]] : e.geometry);
+    if (e.type === 'relation') return (e.members || []).some((m) => m.geometry && inside(m.geometry));
+    return false;
+  });
+  const [ctype, cid] = entry.id.split('/');
+  const courseEl = (j.elements || []).find((e) => e.type === ctype && String(e.id) === cid);
+  return parseCourse({ elements: [courseEl, ...keep].filter(Boolean) }, entry);
 }
 
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
