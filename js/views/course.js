@@ -5,9 +5,9 @@ import * as store from '../lib/store.js';
 import * as cond from '../lib/conditions.js';
 import * as rounds from '../lib/rounds.js';
 import { makeUnits } from '../lib/units.js';
-import { findCourses, loadCourse, parseCourse, pack, unpack, holeTarget, holeBearing, nearestHole, blankHoles } from '../lib/osm.js';
+import { findCourses, loadCourse, parseCourse, pack, unpack, holeTarget, holeBearing, nearestHole, blankHoles, typicalGreen, pathLength, keepMine } from '../lib/osm.js';
 import { demoCourseResponse, DEMO_ENTRY } from '../lib/demo.js';
-import { distance, bearing, projector, greenDepths, hazardAlong, pointInPolygon, distanceToPolygon, centroid } from '../lib/geo.js';
+import { distance, bearing, projector, greenDepths, hazardAlong, pointInPolygon, distanceToPolygon } from '../lib/geo.js';
 import { geocode } from '../lib/weather.js';
 import { elevationOf, cachedElevation } from '../lib/elev.js';
 import { watchPosition, getPosition } from '../lib/sensors.js';
@@ -87,13 +87,16 @@ function pickView(root, U) {
   async function open(entry) {
     clear(results).append(h('p', { class: 'mute' }, `Loading ${entry.name} from OpenStreetMap…`));
     try {
-      const course = await loadCourse(entry);
+      let course = await loadCourse(entry);
       if (!course.holes.length) {
         // no hole lines on the map: the player maps each hole as they play it
         course.holes = blankHoles(entry.holes === 9 ? 9 : 18);
         course.custom = true;
         toast(`${entry.name} has no holes on the map yet: map each one as you play`, 5000);
       }
+      // loaded before: keep the tees and greens the player set by standing on them
+      const before = store.courses()[course.id];
+      if (before) course = keepMine(course, unpack(before));
       store.saveCourse(pack(course));
       store.set('courseView', { courseId: course.id, hole: 1 });
       location.hash = '#course';
@@ -246,50 +249,74 @@ function holeView(root, course, holeNo, U) {
   const greenOf = (x) => (x.green >= 0 ? course.greens[x.green].center : x.path.length >= 2 ? x.path[x.path.length - 1] : null);
   const ready = (x) => !!(teeOf(x) && greenOf(x));
   const persist = () => store.saveCourse(pack(course));
+  const greenIsEstimate = (x) => x.green >= 0 && !!course.greens[x.green]?.est;
+  const greenIsTypical = (x) => x.green >= 0 && !!(course.greens[x.green]?.est || course.greens[x.green]?.mine);
   function setTee(p) {
     const g = greenOf(hole);
-    hole.path = g ? [p, g] : [p];
+    // keep the line's bends; only its start moves
+    hole.path = hole.path.length >= 2 ? [p, ...hole.path.slice(1)] : g ? [p, g] : [p];
     hole.teeOnly = !g;
-    hole.lengthM = g ? distance(p, g) : 0;
+    hole.teeMine = true;
+    hole.lengthM = g ? pathLength(hole.path) : 0;
     persist();
     toast(`Hole ${hole.number}: tee saved`);
     update();
   }
   function setGreen(p) {
-    // snap to a mapped green within 25 m, else draw a round green of typical size
-    let gi = course.greens.findIndex((g) => pointInPolygon(p, g.poly) || distanceToPolygon(p, g.poly) < 25);
+    // snap to a green drawn on the map within 25 m; else this hole's green (an estimate, or
+    // one set before) moves here; else a typical green is drawn where you stand
+    const before = hole.path.length >= 2 ? hole.path[hole.path.length - 2] : teeOf(hole);
+    let gi = course.greens.findIndex((g) => !g.est && !g.mine && (pointInPolygon(p, g.poly) || distanceToPolygon(p, g.poly) < 25));
     if (gi < 0) {
-      const pr = projector(p);
-      const poly = Array.from({ length: 24 }, (_, i) => pr.ll([Math.cos((i / 24) * 2 * Math.PI) * 14, Math.sin((i / 24) * 2 * Math.PI) * 12]));
-      course.greens.push({ poly, center: centroid(poly), mine: true });
-      gi = course.greens.length - 1;
+      const g = { poly: typicalGreen(p, before), center: { lat: p.lat, lon: p.lon }, mine: true };
+      if (greenIsTypical(hole)) {
+        gi = hole.green;
+        course.greens[gi] = g;
+      } else {
+        course.greens.push(g);
+        gi = course.greens.length - 1;
+      }
     }
     hole.green = gi;
+    hole.greenMine = true;
     const t = teeOf(hole);
     const c = course.greens[gi].center;
-    hole.path = t ? [t, c] : [c];
+    hole.path = hole.path.length >= 2 ? [...hole.path.slice(0, -1), c] : t ? [t, c] : [c];
     hole.teeOnly = false;
-    hole.lengthM = t ? distance(t, c) : 0;
+    hole.lengthM = t ? pathLength(hole.path) : 0;
     persist();
     toast(`Hole ${hole.number}: green saved`);
     update();
   }
+  let mapCardOpen = false; // the "fix this hole" panel stays as you left it while GPS updates
   function drawMapCard() {
     clear(mapCard);
     const has = { tee: !!teeOf(hole), green: !!greenOf(hole) };
+    const est = greenIsEstimate(hole);
     const can = !!player && (player.acc ?? 99) < 25;
     const body = [
-      h('p', { class: 'small' }, has.tee && has.green ? 'This hole is mapped. If the tee or green is wrong, stand on it and tap below.' : `This hole isn’t fully mapped yet${has.green ? ' (green done)' : has.tee ? ' (tee done)' : ''}. Stand on the tee and tap “Tee is here”; stand in the middle of the green and tap “Green is here”. Pin High remembers it for next time.`),
+      h(
+        'p',
+        { class: 'small' },
+        est
+          ? 'This hole’s green isn’t drawn on the map, so Pin High has put a typical-sized green at the end of the hole line (dashed outline): front and back are estimates. Stand in the middle of the real green and tap “Green is here” to put it in the right place.'
+          : has.tee && has.green
+            ? 'This hole is mapped. If the tee or green is wrong, stand on it and tap below.'
+            : `This hole isn’t fully mapped yet${has.green ? ' (green done)' : has.tee ? ' (tee done)' : ''}. Stand on the tee and tap “Tee is here”; stand in the middle of the green and tap “Green is here”. Pin High remembers it for next time.`,
+      ),
       h(
         'div',
         { class: 'row' },
         h('button', { class: `btn ${has.tee ? '' : 'pri'}`, type: 'button', disabled: !can, onclick: () => setTee({ lat: player.lat, lon: player.lon }) }, 'Tee is here'),
-        h('button', { class: `btn ${has.green ? '' : 'pri'}`, type: 'button', disabled: !can, onclick: () => setGreen({ lat: player.lat, lon: player.lon }) }, 'Green is here'),
+        h('button', { class: `btn ${has.green && !est ? '' : 'pri'}`, type: 'button', disabled: !can, onclick: () => setGreen({ lat: player.lat, lon: player.lon }) }, 'Green is here'),
       ),
       h('p', { class: 'hint' }, can ? `GPS ±${Math.round(player.acc)} m.` : player ? `Waiting for a tighter GPS fix (±${Math.round(player.acc)} m).` : 'Needs your location: allow it when asked.'),
     ];
-    if (has.tee && has.green) mapCard.append(h('details', null, h('summary', null, h('b', 'Fix this hole’s map')), h('div', { class: 'stack' }, body)));
-    else mapCard.append(h('h3', `Map hole ${hole.number}`), ...body);
+    if (has.tee && has.green) {
+      const d = h('details', { open: mapCardOpen }, h('summary', null, h('b', est ? `Hole ${hole.number}: green estimated` : 'Fix this hole’s map')), h('div', { class: 'stack' }, body));
+      d.addEventListener('toggle', () => (mapCardOpen = d.open));
+      mapCard.append(d);
+    } else mapCard.append(h('h3', `Map hole ${hole.number}`), ...body);
   }
 
   const holeBar = h('div', { class: 'hole-bar', role: 'tablist', 'aria-label': 'Holes' });
@@ -451,7 +478,7 @@ function holeView(root, course, holeNo, U) {
     for (const r of course.rough || []) svg.append(poly(r, 'var(--rough)', { opacity: 0.6 }));
     for (const f of course.fairways) svg.append(poly(f, 'var(--fairway)'));
     for (const f of course.tees) svg.append(poly(f, 'var(--tee)'));
-    for (const g of course.greens) svg.append(poly(g.poly, 'var(--putt)', { stroke: 'rgba(255,255,255,.5)', 'stroke-width': 1 }));
+    for (const g of course.greens) svg.append(poly(g.poly, 'var(--putt)', g.est ? { stroke: '#fff', 'stroke-width': 1.5, 'stroke-dasharray': '4 3', opacity: 0.75 } : { stroke: 'rgba(255,255,255,.5)', 'stroke-width': 1 }));
     for (const f of course.water) svg.append(poly(f, 'var(--water)'));
     for (const f of course.bunkers) svg.append(poly(f, 'var(--sand)', { stroke: 'rgba(0,0,0,.12)', 'stroke-width': 1 }));
     // yardage arcs from the middle of the green
@@ -644,7 +671,8 @@ function holeView(root, course, holeNo, U) {
       mid = distance(pos, t.point);
     }
     const cell = (k, v, cls = '') => h('div', { class: cls }, h('div', { class: 'v num' }, v == null ? '–' : String(Math.round(U.d(v)))), h('div', { class: 'k' }, k));
-    clear(dist3).append(cell('Front', front), cell(t.pin ? 'Flag' : 'Middle', mid, 'mid'), cell('Back', back));
+    const typical = greenIsTypical(hole);
+    clear(dist3).append(cell(typical ? 'Front (est.)' : 'Front', front), cell(t.pin ? 'Flag' : 'Middle', mid, 'mid'), cell(typical ? 'Back (est.)' : 'Back', back));
     const srcText =
       bp.src === 'gps'
         ? `From you (GPS ±${Math.round(player.acc || 0)} m)`
@@ -655,7 +683,8 @@ function holeView(root, course, holeNo, U) {
             : player
               ? 'You are not on this course: yardages from the tee'
               : 'Yardages from the tee: GPS starts when you allow location';
-    mapNote.textContent = `${srcText}. Tap the map for a lay-up point, tap the green to move the flag.`;
+    const greenNote = greenIsEstimate(hole) ? ' This green isn’t on the map: front and back assume a typical green at the end of the hole line.' : greenIsTypical(hole) ? ' Front and back assume a typical-sized green where you set it.' : '';
+    mapNote.textContent = `${srcText}. Tap the map for a lay-up point, tap the green to move the flag.${greenNote}`;
 
     // plays like to the flag
     const toward = layup || t.aim;

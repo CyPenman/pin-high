@@ -70,7 +70,8 @@ export function render(root) {
     const t = target(ch);
     if (distance(player, t.point) > (ch.lengthM || 400) + 80) return null;
     const d = t.green ? greenDepths(player, t.green.poly) : null;
-    return { ch, t, front: d?.front ?? null, mid: pins[ch.number] ? distance(player, t.aim) : d ? d.middle : distance(player, t.point), back: d?.back ?? null };
+    const typical = !!(t.green?.est || t.green?.mine); // front and back from a typical-sized green
+    return { ch, t, typical, front: d?.front ?? null, mid: pins[ch.number] ? distance(player, t.aim) : d ? d.middle : distance(player, t.point), back: d?.back ?? null };
   }
 
   // ---- regions ----
@@ -164,12 +165,13 @@ export function render(root) {
     if (onGreen) right = h('div', { class: 'rd-yds' }, h('span', { class: 'fb' }, 'On the green'));
     else if (g) {
       const v = (m) => (m == null ? '–' : String(Math.round(U.d(m))));
+      const est = g.typical ? '≈' : '';
       right = h(
         'div',
-        { class: 'rd-yds', 'aria-label': `Front ${v(g.front)}, ${pins[n] ? 'flag' : 'middle'} ${v(g.mid)}, back ${v(g.back)} ${U.dl}` },
-        h('span', { class: 'fb' }, v(g.front)),
+        { class: 'rd-yds', 'aria-label': `Front ${est ? 'about ' : ''}${v(g.front)}, ${pins[n] ? 'flag' : 'middle'} ${v(g.mid)}, back ${est ? 'about ' : ''}${v(g.back)} ${U.dl}` },
+        h('span', { class: 'fb' }, est + v(g.front)),
         h('b', { class: 'num' }, v(g.mid)),
-        h('span', { class: 'fb' }, v(g.back)),
+        h('span', { class: 'fb' }, est + v(g.back)),
       );
     }
     const line = [];

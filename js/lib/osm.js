@@ -1,7 +1,7 @@
 // Golf courses from OpenStreetMap (© OpenStreetMap contributors, ODbL) via the Overpass API.
 // Mappers draw holes (tee-to-green lines with par), greens, tees, fairways, bunkers and water
 // for many courses; this turns that into a course the app can play.
-import { distance, distanceToPolygon, pointInPolygon, centroid, bearing, bounds } from './geo.js';
+import { distance, distanceToPolygon, pointInPolygon, centroid, bearing, bounds, projector } from './geo.js';
 
 export const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
@@ -195,7 +195,8 @@ export function parseCourse(j, entry) {
           si = i;
         }
       });
-      if (sd < gd) {
+      // only when the line really starts on a green: a tee often sits beside the last green
+      if (sd < 8 && sd < gd) {
         flipped = true;
         gi = si;
         gd = sd;
@@ -230,7 +231,7 @@ export function parseCourse(j, entry) {
   });
 
   const center = boundary ? centroid(boundary) : entry.center;
-  return {
+  return estimateGreens({
     id: entry.id,
     name: entry.name,
     center,
@@ -240,7 +241,103 @@ export function parseCourse(j, entry) {
     greens,
     ...Object.fromEntries(Object.entries(feats).filter(([k]) => k !== 'greens')),
     pins,
-  };
+  });
+}
+
+// A typical green: about 28 m deep and 24 m across.
+const GREEN_DEPTH = 14;
+const GREEN_WIDTH = 12;
+
+/**
+ * A green of typical size centred on `center`, its long axis pointing back along the line
+ * from `from` (the tee, or the last bend of the hole) when given.
+ */
+export function typicalGreen(center, from = null) {
+  const pr = projector(center);
+  let dx = 0;
+  let dy = 1;
+  if (from) {
+    const [x, y] = pr.xy(from);
+    const L = Math.hypot(x, y);
+    if (L > 1) {
+      dx = -x / L;
+      dy = -y / L;
+    }
+  }
+  const poly = Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * 2 * Math.PI;
+    const along = Math.cos(a) * GREEN_DEPTH;
+    const across = Math.sin(a) * GREEN_WIDTH;
+    return pr.ll([dx * along + dy * across, dy * along - dx * across]);
+  });
+  poly.push(poly[0]);
+  return poly;
+}
+
+/**
+ * Holes drawn as a line with no green outline on the map: put a typical green at the end of
+ * the line (where mappers put the middle of the green), marked as an estimate, so front and
+ * back yardages can be worked out. Holes that already have a green are left alone.
+ */
+export function estimateGreens(course) {
+  for (const h of course.holes) {
+    if (h.green >= 0 || !h.path || h.path.length < 2) continue;
+    const end = h.path[h.path.length - 1];
+    course.greens.push({ poly: typicalGreen(end, h.path[h.path.length - 2]), center: { lat: end.lat, lon: end.lon }, est: true });
+    h.green = course.greens.length - 1;
+  }
+  return course;
+}
+
+/** Length of a hole along its line. */
+export function pathLength(path) {
+  let len = 0;
+  for (let i = 1; i < path.length; i++) len += distance(path[i - 1], path[i]);
+  return len;
+}
+
+/**
+ * Reloading a course from the map: keep the tees and greens the player set by standing on
+ * them. A green they set gives way to one the map now has within 25 m (a drawn outline beats
+ * a typical shape); otherwise it replaces the map's estimate.
+ */
+export function keepMine(fresh, old) {
+  if (!old) return fresh;
+  for (const oh of old.holes || []) {
+    const ot = oh.teeMine && oh.path?.length ? oh.path[0] : null;
+    const og = oh.greenMine && oh.green >= 0 ? old.greens[oh.green] : null;
+    if (!ot && !og) continue;
+    let nh = fresh.holes.find((x) => x.number === oh.number);
+    if (!nh) {
+      nh = { ref: String(oh.number), number: oh.number, par: oh.par || 4, hcp: oh.hcp ?? null, path: [], lengthM: 0, green: -1 };
+      fresh.holes.push(nh);
+      fresh.holes.sort((a, b) => a.number - b.number);
+    }
+    let end = nh.path.length >= 2 ? nh.path[nh.path.length - 1] : null;
+    if (og) {
+      let gi = fresh.greens.findIndex((g) => !g.est && !g.mine && (pointInPolygon(og.center, g.poly) || distanceToPolygon(og.center, g.poly) < 25));
+      if (gi < 0) {
+        const mine = { poly: og.poly, center: og.center, mine: true };
+        if (nh.green >= 0 && fresh.greens[nh.green].est) {
+          gi = nh.green;
+          fresh.greens[gi] = mine;
+        } else {
+          fresh.greens.push(mine);
+          gi = fresh.greens.length - 1;
+        }
+      }
+      nh.green = gi;
+      nh.greenMine = true;
+      end = fresh.greens[gi].center;
+    }
+    const start = ot || (nh.path.length >= 2 || nh.teeOnly ? nh.path[0] : null);
+    if (ot) nh.teeMine = true;
+    const middle = nh.path.length >= 2 ? nh.path.slice(1, -1) : [];
+    nh.path = start && end ? [start, ...middle, end] : start ? [start] : end ? [end] : [];
+    nh.teeOnly = !!start && !end;
+    nh.lengthM = start && end ? pathLength(nh.path) : 0;
+  }
+  return fresh;
 }
 
 /** Compact a course for storage (6-decimal [lat, lon] pairs) and back. */
@@ -251,7 +348,7 @@ export function pack(course) {
     v: 1,
     boundary: course.boundary ? P(course.boundary) : null,
     holes: course.holes.map((h) => ({ ...h, path: P(h.path) })),
-    greens: course.greens.map((g) => ({ poly: P(g.poly), center: [r6(g.center.lat), r6(g.center.lon)] })),
+    greens: course.greens.map((g) => ({ poly: P(g.poly), center: [r6(g.center.lat), r6(g.center.lon)], ...(g.est ? { est: true } : {}), ...(g.mine ? { mine: true } : {}) })),
     tees: course.tees.map(P),
     fairways: course.fairways.map(P),
     bunkers: course.bunkers.map(P),
@@ -263,18 +360,19 @@ export function pack(course) {
 export function unpack(c) {
   if (!c || c.v !== 1) return c;
   const U = (poly) => poly.map(([lat, lon]) => ({ lat, lon }));
-  return {
+  // courses saved before greens were estimated get them now
+  return estimateGreens({
     ...c,
     boundary: c.boundary ? U(c.boundary) : null,
     holes: c.holes.map((h) => ({ ...h, path: U(h.path) })),
-    greens: c.greens.map((g) => ({ poly: U(g.poly), center: { lat: g.center[0], lon: g.center[1] } })),
+    greens: c.greens.map((g) => ({ poly: U(g.poly), center: { lat: g.center[0], lon: g.center[1] }, ...(g.est ? { est: true } : {}), ...(g.mine ? { mine: true } : {}) })),
     tees: c.tees.map(U),
     fairways: c.fairways.map(U),
     bunkers: c.bunkers.map(U),
     water: c.water.map(U),
     rough: c.rough.map(U),
     range: c.range.map(U),
-  };
+  });
 }
 
 /** The hole whose green or tee is nearest a point (for jumping to the right hole). */
