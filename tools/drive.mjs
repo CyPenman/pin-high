@@ -123,7 +123,7 @@ await shot('14-stats-priorities');
 await page.goto(base + '#learn');
 await page.waitForSelector('.effect');
 await shot('15-learn');
-await page.goto(base + '#settings');
+await page.goto(base + '#prefs');
 await page.waitForSelector('h1');
 await shot('16-settings');
 

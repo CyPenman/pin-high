@@ -18,14 +18,16 @@ import { logger } from './roundlog.js';
 const elevCache = new Map();
 const ekey = (p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
 
+let elevFailedAt = 0;
 async function elevationOf(points) {
   const need = points.filter((p) => !elevCache.has(ekey(p)));
-  if (need.length) {
+  // after a failure (no signal), wait a minute before asking again
+  if (need.length && Date.now() - elevFailedAt > 60000) {
     try {
       const z = await elevations(need.slice(0, 100));
       need.slice(0, 100).forEach((p, i) => elevCache.set(ekey(p), z[i]));
     } catch {
-      /* offline: no slope */
+      elevFailedAt = Date.now(); // offline: no slope for now
     }
   }
   return points.map((p) => elevCache.get(ekey(p)) ?? null);

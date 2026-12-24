@@ -14,9 +14,9 @@ const VIEWS = {
   stats: () => import('./views/stats.js'),
   bag: () => import('./views/bag.js'),
   learn: () => import('./views/learn.js'),
-  settings: () => import('./views/settings.js'),
+  prefs: () => import('./views/settings.js'),
 };
-const TAB_OF = { settings: 'bag' };
+const TAB_OF = { prefs: 'bag' };
 
 let cleanup = null;
 let token = 0;
@@ -83,7 +83,7 @@ cond.refreshQuietly().then((w) => w && renderStatus());
 setInterval(renderStatus, 60000);
 
 // offline support
-if ('serviceWorker' in navigator && window.isSecureContext) {
+if ('serviceWorker' in navigator && window.isSecureContext && window.self === window.top) {
   navigator.serviceWorker
     .register('sw.js')
     .then((reg) => {

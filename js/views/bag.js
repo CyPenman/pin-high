@@ -31,7 +31,7 @@ export function render(root) {
       { class: 'wrap section stack' },
       todayBox,
       fcBox,
-      h('div', { class: 'grid2' }, h('div', { class: 'card stack' }, h('h3', 'Clubs and stock carries'), clubsBox), h('div', { class: 'stack' }, refBox, h('a', { class: 'btn block', href: '#settings' }, 'Settings, units and backup'))),
+      h('div', { class: 'grid2' }, h('div', { class: 'card stack' }, h('h3', 'Clubs and stock carries'), clubsBox), h('div', { class: 'stack' }, refBox, h('a', { class: 'btn block', href: '#prefs' }, 'Settings, units and backup'))),
     ),
   );
 
