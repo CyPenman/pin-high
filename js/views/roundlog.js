@@ -3,16 +3,26 @@ import { h, clear, stepper, toast } from '../lib/ui.js';
 import * as rounds from '../lib/rounds.js';
 import { LIES, holeSG } from '../lib/sg.js';
 import { YD, FT } from '../lib/flight.js';
+import * as store from '../lib/store.js';
+import * as cond from '../lib/conditions.js';
+import { distance } from '../lib/geo.js';
+import { CLUB_TYPES } from '../lib/clubs.js';
+import { simulate } from '../lib/flight.js';
+import { airState } from '../lib/air.js';
 
 /**
  * @param {HTMLElement} el
- * @param {{number:number, U:object, autoDistM?:() => number|null, onHoled?:() => void, onChange?:() => void}} o
+ * @param {{number:number, U:object, autoDistM?:() => number|null, position?:() => ({lat:number, lon:number, acc:number}|null),
+ *   onHoled?:() => void, onChange?:() => void}} o
+ *   position: where the ball is now by GPS, recorded with each stroke for smart distances.
  */
 export function logger(el, o) {
   const { U } = o;
   let lie = null;
   let distM = null;
   let edited = false;
+  let club = null;
+  let clubPicked = false;
 
   const draw = () => {
     const r = rounds.active();
@@ -23,7 +33,7 @@ export function logger(el, o) {
     const strokes = hole.shots.length + hole.shots.reduce((a, s) => a + (s.penalty || 0), 0);
     const total = r.holes.reduce((a, x) => a + (x.done ? x.shots.length + x.shots.reduce((b, s) => b + (s.penalty || 0), 0) - x.par : 0), 0);
     el.append(
-      h('div', { class: 'row between' }, h('h3', { style: { margin: 0 } }, `Hole ${hole.number} · par ${hole.par}`), h('span', { class: 'mute small' }, `Round: ${total === 0 ? 'level' : total > 0 ? `+${total}` : total}`)),
+      h('div', { class: 'row between' }, h('h3', { style: { margin: 0 } }, 'Your shots'), h('span', { class: 'mute small' }, `Round: ${total === 0 ? 'level' : total > 0 ? `+${total}` : total}`)),
     );
     const sg = hole.done ? holeSG(hole) : null;
     if (hole.shots.length) {
@@ -35,7 +45,7 @@ export function logger(el, o) {
             h(
               'div',
               null,
-              h('span', `${i + 1}. ${lieName(s.lie)} · ${fmtDist(s, U)}${s.penalty ? ` · +${s.penalty} penalty` : ''}`),
+              h('span', `${i + 1}. ${lieName(s.lie)} · ${fmtDist(s, U)}${s.club ? ` · ${clubShort(s.club)}` : ''}${measured(hole.shots, i, U)}${s.penalty ? ` · +${s.penalty} penalty` : ''}`),
               sg ? h('b', { class: 'num' }, signed(sg[i].sg)) : null,
             ),
           ),
@@ -91,9 +101,47 @@ export function logger(el, o) {
       },
     });
     dStep.classList.add('sm');
+    // the club for this stroke: a first guess from the distance, changeable with a tap
+    const clubs = store.fitted();
+    if (!clubPicked && !onGreen) club = guessClub(clubs, lie, distM, hole.par, hole.shots.length);
+    const clubPicker = () =>
+      h(
+        'div',
+        null,
+        h('span', { class: 'field-label', style: { marginTop: '8px' } }, 'Club (for smart distances)'),
+        h(
+          'div',
+          { class: 'clubchips', role: 'radiogroup', 'aria-label': 'Club for this stroke' },
+          clubs.map((c) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'radio',
+                'aria-checked': String(c.typeId === club),
+                'aria-label': c.name,
+                onclick: () => {
+                  club = club === c.typeId ? null : c.typeId;
+                  clubPicked = true;
+                  draw();
+                },
+              },
+              c.short,
+            ),
+          ),
+        ),
+      );
     const add = (holed) => {
       if (!(distM > 0)) return;
-      hole.shots.push({ lie, distM, t: Date.now() });
+      const shot = { lie, distM, t: Date.now() };
+      const pos = o.position ? o.position() : null;
+      if (pos) shot.pos = pos;
+      if (lie !== 'green' && club) shot.club = club;
+      const c = cond.current();
+      shot.wx = { tempC: c.tempC, pressureHpa: c.pressureHpa, rhPct: c.rhPct, windMs: (c.windMs || 0) * store.settings().exposure, windFromDeg: c.windFromDeg };
+      hole.shots.push(shot);
+      club = null;
+      clubPicked = false;
       if (holed) hole.done = true;
       rounds.saveActive(r);
       // next stroke: off the green stays put by default
@@ -125,6 +173,7 @@ export function logger(el, o) {
           ),
         ),
       ),
+      onGreen ? null : clubPicker(),
       h('span', { class: 'field-label', style: { marginTop: '8px' } }, onGreen ? 'Putt length (pace it out: one big step ≈ 3 ft)' : 'Distance to the hole'),
       auto != null && !onGreen ? h('div', { class: 'with-btn' }, h('div', { class: 'grow' }, dStep), h('button', { class: 'btn small', onclick: () => ((edited = false), draw()) }, 'Use GPS')) : dStep,
       h(
@@ -170,6 +219,33 @@ export function logger(el, o) {
   };
   draw();
   return { redraw: draw, setLie: (l) => ((lie = l), draw()) };
+}
+
+const SHORT = Object.fromEntries(CLUB_TYPES.map((t) => [t.id, t.short]));
+function clubShort(id) {
+  return SHORT[id] || id;
+}
+
+/** " · went 152 yds" once both ends of a shot have a GPS fix. */
+function measured(shots, i, U) {
+  const a = shots[i];
+  const b = shots[i + 1];
+  if (!a.pos || !b || !b.pos || a.lie === 'green') return '';
+  return ` · went ${Math.round(U.d(distance(a.pos, b.pos)))}`;
+}
+
+/** First guess at the club: driver off a par-4/5 tee, else the club whose carry today is nearest. */
+function guessClub(clubs, lie, distM, par, index) {
+  if (!clubs.length || !distM) return null;
+  if (lie === 'tee' && par >= 4 && index === 0) return (clubs.find((c) => c.typeId === 'dr') || clubs[0]).typeId;
+  const air = airState(cond.current());
+  const pool = clubs.filter((c) => lie === 'tee' || c.typeId !== 'dr');
+  let best = null;
+  for (const c of pool) {
+    const carry = simulate(c.launch, air).carry;
+    if (carry <= distM * 1.08 && (!best || Math.abs(carry - distM) < Math.abs(best.carry - distM))) best = { c, carry };
+  }
+  return (best ? best.c : pool[pool.length - 1] || clubs[0]).typeId;
 }
 
 function lieName(l) {

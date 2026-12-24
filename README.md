@@ -2,7 +2,7 @@
 
 A golf caddie that works out how far each shot **really** plays. It flies your own clubs through a physics model of the golf ball, with today's wind, temperature, air pressure and the slope to the target, then tells you the plays-like yardage, the club and where to aim.
 
-It also maps your course from OpenStreetMap for GPS yardages (front, middle, back, hazards) and tracks your rounds shot by shot with **strokes gained**, so you can see where your strokes go and what to practise.
+It also maps your course from OpenStreetMap for GPS yardages (front, middle, back, hazards), keeps a scorecard for you and up to three partners with Stableford and a World Handicap System estimate, tracks your stats, and can score every shot with **strokes gained** and learn your real club distances from GPS.
 
 It is an installable web app (PWA): open it once in Chrome on Android, add it to the home screen, and it runs full-screen and keeps working on the course with no signal.
 
@@ -13,9 +13,12 @@ It is an installable web app (PWA): open it once in Chrome on Android, add it to
 | | |
 |---|---|
 | **Shot** | Distance to the target, how far it's uphill or downhill, and the wind (live, or drag the arrow on the dial). Out comes the **plays-like number**, the club that lands pin high today, how far to aim off for the crosswind, what the gusts do, and a picture of today's flight against your stock flight. Point the phone at the target and lock it, and the live wind direction sets itself. |
-| **Course** | Find courses near you or near a town. Each hole is drawn like a yardage book, rotated so it plays up the screen. GPS gives front, middle and back of the green, bunkers and water on your line ("212 to reach, 236 to carry"), and the plays-like number to the flag using the terrain height of the green. Tap the map to plan a lay-up, tap the green to move the flag. Courses are saved on the phone, so they work with no signal. |
-| **Rounds** | Log each stroke as you play (one tap per shot; GPS fills in the distance) or enter a round by hand afterwards. Every shot is scored with **strokes gained** against the PGA Tour baseline from Mark Broadie's *Every Shot Counts*, split into off the tee, approach, around the green and putting, round by round. **What to practise** ranks the shot types costing you the most strokes per round and gives a drill for each. |
-| **Bag** | Your clubs and how far each one carries. A **today's carries** table shows every club in today's air, into the wind, with the wind and how far a crosswind drifts it. **Best time to play** picks the calmest, driest three hours in the next two days. |
+| **Course** | Find courses near you or near a town, or add your own and map each hole as you play (stand on the tee, tap; stand on the green, tap). Each hole is drawn like a yardage book, rotated so it plays up the screen. GPS gives front, middle and back of the green, bunkers and water on your line ("212 to reach, 236 to carry"), and the plays-like number to the flag using the terrain height of the green. Pinch or tap **Green** to zoom in; tap the map to plan a lay-up, tap the green to move the flag. Courses are saved on the phone, so they work with no signal. |
+| **Scorecard** | Up to four players with their Handicap Indexes: playing handicaps, shots received shown as dots by stroke index, Stableford points and running totals (the way mScorecard does it). For you: putts, fairway left/hit/right, greenside bunker and penalties. A full card with Out/In/Total to share in a message. Par and stroke index come from the map, and anything you correct is remembered for the course. |
+| **Handicap** | Score differentials and an estimated Handicap Index, worked out the World Handicap System way (net double bogey, best 8 of the last 20, the table for fewer than 20). Enter your official index from the My EG app in Settings and that is used instead. |
+| **Stats** | The Grint-style: scoring average, Stableford average, fairways (and which side you miss), greens in regulation, putts per round and per green, scrambling, sand saves, three-putts, penalties, scoring by par, and the share of eagles to doubles. |
+| **Strokes gained** | Choose "Every shot" when you start a round and log each stroke as you play (one tap per shot; GPS fills in the distance). Every shot is scored with **strokes gained** against the PGA Tour baseline from Mark Broadie's *Every Shot Counts*, split into off the tee, approach, around the green and putting, round by round. **What to practise** ranks the shot types costing you the most strokes per round and gives a drill for each. |
+| **Bag** | Your clubs and how far each one carries. **Smart distances** measures your shots by GPS (pick the club as you log each one), takes out the wind, temperature and roll with the flight model, and suggests your real carries. A **today's carries** table shows every club in today's air, into the wind, with the wind and how far a crosswind drifts it. **Best time to play** picks the calmest, driest three hours in the next two days. |
 | **Learn** | What moves a yardage, worked out live for *your* club: wind, temperature, altitude, slope, humidity (it's a myth that damp air is heavy) and crosswind drift. Plus how the model works and what it leaves out. |
 
 ## How the plays-like number works
@@ -52,7 +55,7 @@ No build step and no dependencies.
 
 ```bash
 python3 -m http.server 8000          # then open http://localhost:8000
-node --test tests/*.test.mjs         # 33 unit tests: physics, fit, plays-like, geometry, OSM, strokes gained, weather
+node --test tests/*.test.mjs         # 49 unit tests: physics, fit, plays-like, geometry, OSM, strokes gained, weather, WHS, scorecards, smart distances
 node tools/build-sw.mjs              # run after changing any app file: refreshes the offline file list
 node tools/calibrate.mjs --check     # show the flight model against the TrackMan tables
 node tools/calibrate.mjs             # refit the aerodynamic constants
@@ -72,12 +75,14 @@ js/lib/launchdata.js                      TrackMan tour averages (calibration da
 js/lib/clubs.js                           club types, fitting a club to a stock carry
 js/lib/playslike.js                       plays-like solver, today's carries
 js/lib/sg.js                              strokes-gained baseline, shot categories, practice priorities
+js/lib/whs.js, score.js                   World Handicap System sums; scorecards, Stableford, stats
+js/lib/coursecard.js, distances.js        par, stroke index and tees per course; smart club distances
 js/lib/osm.js, geo.js                     OpenStreetMap course loading and parsing, course geometry
 js/lib/weather.js, conditions.js          Open-Meteo forecast, terrain heights, place search; live or manual conditions
 js/lib/sensors.js                         GPS, compass, screen wake lock
 js/lib/store.js, rounds.js                on-device storage, the round in progress, sample rounds
 js/lib/demo.js                            a small made-up course for trying the course screen anywhere
-js/views/                                 screens: shot, course, stats (rounds), bag, learn, settings
+js/views/                                 screens: shot, course, scorecard, stats (rounds), bag, learn, settings
 tests/                                    unit tests and fixtures in the APIs' own response shapes
 tools/                                    calibration, service worker list, icons, browser driver
 ```

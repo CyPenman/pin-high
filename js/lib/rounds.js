@@ -8,13 +8,24 @@ export function active() {
 export function saveActive(r) {
   store.set('active', r);
 }
-export function start({ courseId = null, courseName = 'Round', holes }) {
+/**
+ * Start a round.
+ * holes: [{number, par, si}]; players: [{id, name, index}] with 'me' first;
+ * mode: 'score' (scores only) or 'shots' (every stroke, for strokes gained).
+ */
+export function start({ courseId = null, courseName = 'Round', holes, tee = null, format = 'stableford', mode = 'score', players = null, allowance = 0.95 }) {
   const r = {
+    v: 2,
     id: store.uid(),
     date: new Date().toISOString(),
     courseId,
     courseName,
-    holes: holes.map((x) => ({ number: x.number, par: x.par || 4, shots: [], done: false, pin: null })),
+    tee,
+    format,
+    mode,
+    allowance,
+    players: players || [{ id: 'me', name: 'You', index: null }],
+    holes: holes.map((x) => ({ number: x.number, par: x.par || 4, si: x.si || null, lengthM: x.lengthM || null, shots: [], scores: {}, done: false, pin: null })),
   };
   saveActive(r);
   return r;
@@ -22,8 +33,8 @@ export function start({ courseId = null, courseName = 'Round', holes }) {
 export function finish() {
   const r = active();
   if (!r) return null;
-  // keep only holes with shots
-  const out = { ...r, holes: r.holes.filter((x) => x.shots.length) };
+  // keep the holes that were played
+  const out = { ...r, holes: r.holes.filter((x) => (x.shots && x.shots.length) || Object.values(x.scores || {}).some((v) => v && v.strokes != null)) };
   if (out.holes.length) store.saveRound(out);
   store.set('active', null);
   return out;
@@ -131,5 +142,20 @@ export function sampleRound(seed = 7) {
     }
     return { number: i + 1, par, shots, done: true, pin: null };
   });
-  return { id: `sample-${seed}`, sample: true, date: new Date(Date.now() - seed * 6 * 864e5).toISOString(), courseId: null, courseName: 'Sample round', holes };
+  const sis = [7, 1, 15, 11, 3, 13, 17, 5, 9, 8, 16, 2, 12, 4, 6, 18, 10, 14];
+  holes.forEach((x, i) => Object.assign(x, { si: sis[i], scores: {} }));
+  return {
+    v: 2,
+    id: `sample-${seed}`,
+    sample: true,
+    date: new Date(Date.now() - seed * 6 * 864e5).toISOString(),
+    courseId: null,
+    courseName: 'Sample round',
+    tee: { name: 'White', rating: 71.2, slope: 129, par: 72 },
+    format: 'stableford',
+    allowance: 0.95,
+    mode: 'shots',
+    players: [{ id: 'me', name: 'You', index: 12.4 }],
+    holes,
+  };
 }

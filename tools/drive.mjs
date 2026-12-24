@@ -26,7 +26,7 @@ const ctx = await browser.newContext({
 });
 const errors = [];
 const page = await ctx.newPage();
-page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.message} @ ${(e.stack || '').split('\n').slice(1, 3).join(' | ')}`));
 page.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
 
 await ctx.route('https://api.open-meteo.com/v1/forecast**', (r) => r.fulfill({ json: forecastResponse() }));
@@ -81,7 +81,19 @@ await page.evaluate(() => window.scrollTo(0, 560));
 await shot('09-course-map');
 // start a round and log a couple of strokes
 await page.click('text=Start a round here');
-await page.waitForTimeout(300);
+await page.waitForSelector('.sheet');
+await page.click('.sheet button[role=radio]:has-text("Every shot")');
+await page.click('.sheet button:has-text("Add a player")');
+await page.fill('#pl-name-1', 'Sam');
+await page.fill('#pl-index-1', '6.4');
+await page.press('#pl-index-1', 'Tab');
+await page.fill('#pl-index-0', '14.2');
+await page.press('#pl-index-0', 'Tab');
+await shot('09b-round-setup');
+await page.click('.sheet button:has-text("Start round")');
+await page.waitForSelector('.player-score');
+await page.click('button[aria-label="One more for Sam"]');
+await page.click('button[aria-label="One more for Sam"]');
 await page.evaluate(() => window.scrollTo(0, 1300));
 await shot('10-round-logger');
 // log hole 1: drive, approach, two putts
@@ -93,18 +105,73 @@ await page.click('button:has-text("Putt missed")');
 await page.click('button:has-text("Holed it")');
 await page.waitForSelector('text=Holed in 3');
 await shot('10b-hole-logged');
+await page.click('.player-score + .row button:has-text("Card"), button:has-text("Card")');
+await page.waitForSelector('.card-table');
+await shot('10c-card');
+await page.click('.sheet .icon-btn[aria-label="Close"]');
+await page.waitForTimeout(300);
 await page.click('button:has-text("Next hole")');
 await page.waitForSelector('h2:has-text("Hole 2")');
 await page.click('.hole-bar button[aria-label="Hole 3"]');
 await page.waitForTimeout(800);
 await page.evaluate(() => window.scrollTo(0, 0));
 await shot('11-course-hole3');
+// zoom to the green and back, and wheel-zoom
+await page.click('button[aria-label="Zoom to the green"]');
+await page.evaluate(() => document.querySelector('.mapbox').scrollIntoView());
+await shot('11b-green-view');
+await page.click('button[aria-label="Show the whole hole"]');
+const box = await page.locator('.holemap').boundingBox();
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+await page.mouse.wheel(0, -400);
+await page.waitForTimeout(200);
 
 // finish the round from the course screen
 await page.click('button:has-text("Finish round")');
 await page.click('.sheet button:has-text("Finish")');
 await page.waitForSelector('text=Seaward Links');
 await shot('12-stats-one-round');
+// a course that isn't on the map: add it, map hole 1 by standing on the tee and the green
+await page.goto(base + '#course');
+await page.click('button:has-text("Change course")');
+await page.click('button:has-text("Add a course")');
+await page.fill('#own-name', 'Home Golf Club');
+await page.click('.sheet button:has-text("Add and start mapping")');
+await page.waitForSelector('text=Map hole 1');
+await shot('12c-own-course');
+const teeAt = pr.ll([300, -200]);
+const greenAt = pr.ll([330, 120]);
+await ctx.setGeolocation({ latitude: teeAt.lat, longitude: teeAt.lon, accuracy: 4 });
+await page.waitForTimeout(1500);
+await page.click('button:has-text("Tee is here")');
+await ctx.setGeolocation({ latitude: greenAt.lat, longitude: greenAt.lon, accuracy: 4 });
+await page.waitForTimeout(1500);
+await page.click('button:has-text("Green is here")');
+await page.waitForSelector('button[aria-label="Zoom to the green"]');
+await page.evaluate(() => window.scrollTo(0, 0));
+await shot('12d-own-hole-mapped');
+// a scores-only round with a partner
+await page.click('text=Start a round here');
+await page.waitForSelector('.sheet');
+await page.click('.sheet button:has-text("Add a player")');
+await page.fill('#pl-index-0', '14.2');
+await page.press('#pl-index-0', 'Tab');
+await page.fill('#pl-index-1', '22');
+await page.press('#pl-index-1', 'Tab');
+await page.click('.sheet button:has-text("Start round")');
+await page.waitForSelector('.player-score');
+for (const [who, n] of [['You', 5], ['Player 2', 6]]) {
+  for (let i = 0; i < n - 3; i++) await page.click(`button[aria-label="One more for ${who}"]`);
+}
+await page.click('button[aria-label="One more putt"]');
+await page.click('.player-score button[role=radio]:has-text("Fairway")');
+await page.evaluate(() => document.querySelector('.player-score').scrollIntoView());
+await shot('12e-score-entry');
+await page.click('button:has-text("Next ›")');
+await page.waitForSelector('h3:has-text("Hole 2")');
+await page.click('button:has-text("Finish round")');
+await page.click('.sheet button:has-text("Finish")');
+await page.waitForSelector('text=Home Golf Club');
 await page.goto(base + '#bag');
 await page.waitForSelector('.fc');
 await page.evaluate(() => document.querySelector('.fc').scrollIntoView());

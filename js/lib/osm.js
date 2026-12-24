@@ -282,6 +282,7 @@ export function nearestHole(course, p) {
   let best = null;
   for (const h of course.holes) {
     const tee = h.path[0];
+    if (!tee) continue;
     const d = distance(p, tee);
     if (!best || d < best.d) best = { h, d };
   }
@@ -291,7 +292,12 @@ export function nearestHole(course, p) {
 /** Green target for a hole: the mapped green's centre, else the end of the hole line. */
 export function holeTarget(course, hole) {
   const g = hole.green >= 0 ? course.greens[hole.green] : null;
-  return { green: g, point: g ? g.center : hole.path[hole.path.length - 1] };
+  return { green: g, point: g ? g.center : hole.path[hole.path.length - 1] || course.center };
+}
+
+/** Blank holes for a course the player maps themselves as they play. */
+export function blankHoles(n = 18) {
+  return Array.from({ length: n }, (_, i) => ({ ref: String(i + 1), number: i + 1, par: 4, hcp: null, path: [], lengthM: 0, green: -1 }));
 }
 
 /** Bearing of the hole from tee to green (for drawing it pointing up the screen). */

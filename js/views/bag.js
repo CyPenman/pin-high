@@ -7,11 +7,14 @@ import { CLUB_TYPES, CLUB_BY_ID, REF_PRESETS, refAirFrom } from '../lib/clubs.js
 import { todayCard } from '../lib/playslike.js';
 import { MPH } from '../lib/flight.js';
 import { cachedWeather, playWindows, describeCode } from '../lib/weather.js';
+import { smartDistances } from '../lib/distances.js';
+import { normRound } from '../lib/score.js';
 
 export function render(root) {
   const U = makeUnits(store.settings().units);
   const todayBox = h('div');
   const fcBox = h('div');
+  const smartBox = h('div');
   const clubsBox = h('div', { class: 'stack' });
   const refBox = h('div', { class: 'card stack' });
 
@@ -30,6 +33,7 @@ export function render(root) {
       'div',
       { class: 'wrap section stack' },
       todayBox,
+      smartBox,
       fcBox,
       h('div', { class: 'grid2' }, h('div', { class: 'card stack' }, h('h3', 'Clubs and stock carries'), clubsBox), h('div', { class: 'stack' }, refBox, h('a', { class: 'btn block', href: '#prefs' }, 'Settings, units and backup'))),
     ),
@@ -253,7 +257,77 @@ export function render(root) {
     );
   }
 
+  function drawSmart() {
+    const S = store.settings();
+    const rows = smartDistances(store.rounds().map(normRound), store.fitted(), refAirFrom(S.ref), S.firmness);
+    clear(smartBox);
+    if (!rows.length) {
+      smartBox.append(
+        h(
+          'div',
+          { class: 'card stack' },
+          h('h3', 'Smart distances'),
+          h('p', { class: 'small' }, 'Play a round with “Every shot” on and pick the club for each stroke. GPS measures how far each shot went; Pin High takes out the wind, the temperature and the roll, and tells you what your clubs really carry.'),
+        ),
+      );
+      return;
+    }
+    smartBox.append(
+      h(
+        'div',
+        { class: 'card stack' },
+        h('h3', 'Smart distances'),
+        h('p', { class: 'small mute' }, `From your GPS-measured shots. “Still air” takes out the wind and weather on the day; carry also takes off roll for ${S.firmness} ground (Settings). Shots well short or long of normal are left out as mishits.`),
+        h(
+          'div',
+          { class: 'scroll' },
+          h(
+            'table',
+            null,
+            h('thead', null, h('tr', null, h('th', 'Club'), h('th', 'Shots'), h('th', 'GPS'), h('th', 'Still air'), h('th', 'Carry'), h('th', 'Stock'), h('th', ''))),
+            h(
+              'tbody',
+              null,
+              rows.map((r) =>
+                h(
+                  'tr',
+                  { class: r.suggest ? 'hl' : '' },
+                  h('td', { class: 'name' }, r.club.name),
+                  h('td', `${r.shots}${r.dropped ? `+${r.dropped}` : ''}`),
+                  h('td', r.total == null ? '–' : Math.round(U.d(r.total))),
+                  h('td', r.still == null ? '–' : Math.round(U.d(r.still))),
+                  h('td', r.carry == null ? '–' : Math.round(U.d(r.carry))),
+                  h('td', Math.round(U.d(r.club.stockCarry))),
+                  h(
+                    'td',
+                    r.suggest
+                      ? h(
+                          'button',
+                          {
+                            class: 'btn small',
+                            onclick: () => {
+                              store.saveBag(store.bag().map((e) => (e.typeId === r.club.typeId ? { ...e, carryM: r.suggest } : e)));
+                              drawClubs();
+                              drawToday();
+                              drawSmart();
+                            },
+                          },
+                          `Use ${Math.round(U.d(r.suggest))}`,
+                        )
+                      : '',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        h('p', { class: 'hint' }, 'Medians, so one great or awful strike doesn’t move them. A suggestion appears after three good shots with a club when they differ from your stock number.'),
+      ),
+    );
+  }
+
   drawToday();
+  drawSmart();
   drawForecast();
   drawClubs();
   drawRef();

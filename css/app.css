@@ -246,3 +246,40 @@ nav.tabs a[aria-current=page] svg{color:var(--deep2)}
 .fc-h .arrow{display:inline-block;font-size:16px;line-height:1;color:var(--blue)}
 .fc-h.best{outline:2px solid var(--flag);background:color-mix(in srgb,var(--flag) 18%,var(--bg))}
 .fc-h .wet{color:var(--blue);font-weight:600}
+
+/* scorecard */
+.player-row{display:grid;grid-template-columns:minmax(0,1fr) 92px 40px;gap:8px;align-items:center}
+.player-score{background:var(--bg);border-radius:14px;padding:10px 12px;display:grid;gap:8px}
+.player-score .dots{color:var(--deep2);font-weight:700;letter-spacing:1px}
+.score-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sbtn{width:52px;height:52px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-size:28px;font-weight:500;line-height:1;touch-action:manipulation}
+.sbtn:active{background:var(--card2)}
+.sbtn.sm{width:44px;height:44px;font-size:22px}
+.score-num{min-width:44px;text-align:center;font-size:40px;font-weight:700;line-height:1}
+.score-num.sm{font-size:26px;min-width:30px}
+.score-num.under{color:#2f9e5b}
+.score-num.over{color:var(--red)}
+.player-score .pts{font-family:var(--c);font-size:20px;font-weight:600;color:var(--mute);margin-left:auto}
+.mine{display:grid;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+.mine .lab{font-size:14px;color:var(--mute);min-width:56px}
+.card-table{font-size:15px}
+.card-table th,.card-table td{text-align:center;padding:6px 5px;font-size:16px;min-width:26px}
+.card-table .name{text-align:left;position:sticky;left:0;background:var(--bg);font-family:Barlow,system-ui,sans-serif;font-size:14px;font-weight:600;min-width:64px}
+.card-table td.tot{font-weight:700;background:var(--card)}
+.card-table td.under{color:#2f9e5b;font-weight:700}
+.card-table td.over{color:var(--red)}
+.card-table tr.si td{font-size:12px;color:var(--mute)}
+.card-table tr.ptsrow td{font-size:13px;color:var(--mute)}
+.card-table sup{font-size:9px;color:var(--deep2);margin-left:1px}
+.distbar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--card2)}
+.distbar span{display:block;height:100%}
+.distkey{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute)}
+.distkey i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+details summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
+.clubchips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity}
+.clubchips button{flex:none;min-width:48px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-family:var(--c);font-weight:700;font-size:18px;scroll-snap-align:start}
+.clubchips button[aria-checked=true]{background:var(--deep);color:var(--deep-ink);border-color:var(--deep)}
+.mapbox{position:relative}
+.zoom-btns{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.zoom-btns[hidden]{display:none}
+.zb{min-width:64px;min-height:40px;border-radius:12px;border:0;background:rgba(12,51,36,.88);color:#fff;font-weight:600;font-size:14px}

@@ -5,7 +5,7 @@
 | **What it is** | An installable web app (PWA) golf caddie: plays-like yardages from a ball-flight model, course GPS from OpenStreetMap, and strokes-gained round tracking |
 | **Live app** | https://cypenman.github.io/CyPenman/pin-high/ (once GitHub Pages is switched on for the branch, see the README) |
 | **Code** | https://github.com/CyPenman/CyPenman, branch `claude/personal-project-exploration-tb8fzv`, folder `pin-high/` |
-| **Status** | Version 1 complete |
+| **Status** | Version 2: scorecard, handicap, stats, smart distances, self-mapped courses |
 | **Last updated** | 24 December 2026 |
 
 This document explains what was built, why, and how it works. The [README](../README.md) is the short user guide.
@@ -209,19 +209,44 @@ Logging on the course takes one tap per stroke: the lie, the distance (GPS fills
 
 Three sample rounds (`rounds.sampleRound`, about a 12-handicap profile: averaging roughly 84 on a par 72, 33 putts, 6 greens) let the analysis be explored before playing.
 
-## 10. Data and privacy
+## 10. Version 2: from caddie to golf app
 
-Everything is in the browser's localStorage on the phone: settings, bag, rounds, the round in progress, saved courses, the last forecast. There is no server of our own. Network requests go only to Open-Meteo (forecast, terrain heights, place search) and Overpass (course data), and carry nothing but map coordinates or a place name. A backup file can be saved and restored from Settings.
+Asked to turn Pin High into a fully fledged app, taking ideas from mScorecard, The Grint and 18Birdies.
 
-## 11. Testing
+| App | What it does well | What Pin High took |
+|---|---|---|
+| **mScorecard** (UK) | The club golfer's scorecard: players, playing handicaps, shots received by stroke index, Stableford, competitions | Scorecard for up to four players, shots shown as dots, Stableford points live, Out/In/Total card |
+| **The Grint** | Handicap tracking and a deep but simple stats page | WHS handicap estimate with a trend; fairways, GIR, putts, scrambling, sand saves, par-type averages, score distribution |
+| **18Birdies** | GPS, plays-like, shot tracking, smart club distances, sharing | Shot tracking with the club, smart distances (here with the weather taken out by the flight model), share the card |
 
-- `node --test tests/*.test.mjs`: 33 unit tests covering air density, the wind profile, the fit to TrackMan, time-step independence, club fitting, plays-like (reference conditions, wind, slope, temperature, altitude, crosswind, gusts), published wind studies, geometry (distance, bearing, green depths, hazards), OSM parsing (multipolygons, flipped holes, numbering, storage round trip, the bounding-box fallback, a server timeout), weather parsing, the best-time-to-play window, and strokes gained (baseline values, telescoping totals, penalties, categories, round stats, sample rounds).
+Decisions:
+
+| Question | Decision | Why |
+|---|---|---|
+| Two ways to score | **Scores only** (strokes, putts, fairway, bunker, penalties) or **Every shot** (strokes gained) | Most golfers won't log every stroke every round; both feed the same stats. |
+| Official handicap | **Estimate only, labelled as such**; the official index can be entered | The official index comes from the national body (England Golf's My EG), which also applies the playing-conditions calculation and caps that need everyone's scores. |
+| Handicap rules | Course Handicap = Index × Slope/113 + (Course Rating − Par); Playing Handicap = 95% (unrounded Course Handicap) for Stableford and medal; net double bogey for adjusted scores; Rule 5.2a table for fewer than 20 differentials; 18-hole rounds only | Rules of Handicapping (2024) and England Golf's guidance. Checked against England Golf's worked examples in the tests. |
+| Course card data | **From OpenStreetMap** (`par`, `handicap` tags on holes), **corrected by the player** and remembered per course; tees with rating and slope added once from the scorecard | OSM rarely has ratings and sometimes lacks stroke indexes. |
+| Courses OSM doesn't have | **Map it yourself with GPS**: tee here, green here; snaps to a mapped green within 25 m, else draws a typical 28 × 24 m green | Makes every course usable on day one; the map fills in as you play. |
+| Smart distances | Median of GPS shots from tee/fairway/rough with a club and a fix better than 15 m; drop shots outside 60–135% of stock; scale each to the reference air with the flight model using that moment's weather and the shot's direction; take off roll by club and ground firmness; suggest only after 3 shots and a real difference | GPS gives totals, not carries; the weather on the day can move a 7-iron 20 yards. |
+| Map | Pinch and drag to zoom and pan, mouse wheel on a computer, **Green** button for a green view | Front/back and flag placement need a close look at the green. |
+| Sharing | The card as text through the phone's share sheet (WhatsApp, messages), or copied | Works everywhere, no accounts. |
+
+Not built (they need a server, which Pin High deliberately doesn't have): live leaderboards with friends, social feeds, club competitions and official score submission.
+
+## 11. Data and privacy
+
+Everything is in the browser's localStorage on the phone: settings, bag, rounds (with partners' names and indexes as you typed them), the round in progress, saved courses and their card corrections, the last forecast. There is no server of our own. Network requests go only to Open-Meteo (forecast, terrain heights, place search) and Overpass (course data), and carry nothing but map coordinates or a place name. A backup file can be saved and restored from Settings.
+
+## 12. Testing
+
+- `node --test tests/*.test.mjs`: 49 unit tests covering air density, the wind profile, the fit to TrackMan, time-step independence, club fitting, plays-like (reference conditions, wind, slope, temperature, altitude, crosswind, gusts), published wind studies, geometry (distance, bearing, green depths, hazards), OSM parsing (multipolygons, flipped holes, numbering, storage round trip, the bounding-box fallback, a server timeout), weather parsing, the best-time-to-play window, and strokes gained (baseline values, telescoping totals, penalties, categories, round stats, sample rounds); WHS (course and playing handicap against England Golf's example, strokes received including plus handicaps and nine holes, net double bogey, adjusted gross, differentials, the index table); scorecards (Stableford totals, nine-hole allocation, statistics, first-version rounds still loading); smart distances (what is measured, headwind normalisation, mishits, suggestions); and that every app script parses.
 - `tools/drive.mjs` drives every screen in Chromium at phone size with Open-Meteo and Overpass answered from fixtures in their own response formats: live weather, a course search, a hole map, logging and finishing a hole, the rounds analysis, Learn and Settings. It fails on any page error.
 - `tools/audit-phone.mjs` runs every screen and state as a Samsung Galaxy S23 (360 × 780 CSS pixels), upright and sideways, and fails if a number box is clipped, anything runs off the screen or the page scrolls sideways. It caught the first version's club carry boxes, squeezed to 9 px in portrait.
 - Checked at 320, 360 and 412 px (phones), 1280 px (desktop), light and dark, and offline (service worker) with the network cut.
 - **Not yet checked against the live services.** The build sandbox could not reach Open-Meteo or Overpass, so those integrations are tested against fixtures in the services' documented response formats. The first real course search is the moment to watch.
 
-## 12. Limits and next steps
+## 13. Limits and next steps
 
 - **Carry only.** Roll varies too much with ground conditions to model honestly.
 - **Normal strike only.** Fliers, thins and wet balls fly differently.

@@ -53,6 +53,7 @@ export function render(root) {
         row('Wind', segmented('wind', [['mph', 'mph'], ['kmh', 'km/h'], ['kn', 'knots'], ['ms', 'm/s']], S.units.wind, setUnit('wind'))),
         row('Temperature', segmented('temp', [['C', '°C'], ['F', '°F']], S.units.temp, setUnit('temp'))),
       ),
+      golfCard(),
       h(
         'div',
         { class: 'card stack' },
@@ -80,6 +81,41 @@ export function render(root) {
         h('p', { class: 'small mute' }, 'Pin High is a guide. Golf rules allow distance-measuring devices, but a device that measures or gauges slope, wind or temperature is not allowed during a competition round (Rule 4.3), unless a Local Rule says otherwise. Use the Shot screen in practice rounds and casual golf.'),
       ),
     ),
+  );
+}
+
+function golfCard() {
+  const S = store.settings();
+  const name = h('input', { type: 'text', id: 'my-name', value: S.myName || 'You', 'aria-label': 'Your name on scorecards' });
+  name.addEventListener('change', () => store.saveSettings({ myName: name.value.trim() || 'You' }));
+  const idx = h('input', { type: 'text', id: 'my-index', inputMode: 'decimal', value: S.myIndex == null ? '' : S.myIndex < 0 ? `+${-S.myIndex}` : String(S.myIndex), placeholder: 'e.g. 14.2', 'aria-label': 'Your official Handicap Index' });
+  idx.addEventListener('change', () => {
+    const t = idx.value.trim();
+    if (!t) {
+      store.saveSettings({ myIndex: null });
+      toast('Using Pin High’s estimate');
+      return;
+    }
+    const v = t.startsWith('+') ? -parseFloat(t.slice(1)) : parseFloat(t);
+    if (!Number.isFinite(v) || v < -10 || v > 54) {
+      toast('A Handicap Index is between +10.0 and 54.0', 3000);
+      return;
+    }
+    store.saveSettings({ myIndex: Math.round(v * 10) / 10 });
+    toast('Saved');
+  });
+  return h(
+    'div',
+    { class: 'card stack' },
+    h('h3', 'Your golf'),
+    h('label', null, h('span', { class: 'field-label' }, 'Name on scorecards'), name),
+    h('label', null, h('span', { class: 'field-label' }, 'Official Handicap Index (from the My EG app or your club); a plus handicap as +1.2'), idx),
+    h('p', { class: 'hint' }, 'Leave it empty to use Pin High’s estimate from your rated rounds.'),
+    row(
+      'Usual ground',
+      segmented('firm', [['soft', 'Soft'], ['normal', 'Normal'], ['firm', 'Firm']], S.firmness || 'normal', (v) => store.saveSettings({ firmness: v }), { label: 'How firm the ground usually is' }),
+    ),
+    h('p', { class: 'hint' }, 'Used to take the roll off GPS-measured shots when suggesting your carry distances.'),
   );
 }
 

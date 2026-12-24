@@ -1,19 +1,20 @@
 // Course: find a course on OpenStreetMap, then play it hole by hole with GPS yardages to the
 // front, middle and back of the green, hazards, and the plays-like number to the flag.
-import { h, s, clear, toast, ask, segmented, debounce } from '../lib/ui.js';
+import { h, s, clear, toast, ask, segmented, debounce, sheet } from '../lib/ui.js';
 import * as store from '../lib/store.js';
 import * as cond from '../lib/conditions.js';
 import * as rounds from '../lib/rounds.js';
 import { makeUnits } from '../lib/units.js';
-import { findCourses, loadCourse, parseCourse, pack, unpack, holeTarget, holeBearing, nearestHole } from '../lib/osm.js';
+import { findCourses, loadCourse, parseCourse, pack, unpack, holeTarget, holeBearing, nearestHole, blankHoles } from '../lib/osm.js';
 import { demoCourseResponse, DEMO_ENTRY } from '../lib/demo.js';
-import { distance, bearing, projector, greenDepths, hazardAlong, pointInPolygon } from '../lib/geo.js';
+import { distance, bearing, projector, greenDepths, hazardAlong, pointInPolygon, distanceToPolygon, centroid } from '../lib/geo.js';
 import { geocode, elevations } from '../lib/weather.js';
 import { watchPosition, getPosition, wakeLock } from '../lib/sensors.js';
 import { playsLike } from '../lib/playslike.js';
 import { YD } from '../lib/flight.js';
 import { landsText, aimText, effectChip } from './parts.js';
 import { logger } from './roundlog.js';
+import { setupRound, holeScore } from './scorecard.js';
 
 const elevCache = new Map();
 const ekey = (p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
@@ -104,15 +105,10 @@ function pickView(root, U) {
     try {
       const course = await loadCourse(entry);
       if (!course.holes.length) {
-        clear(results).append(
-          h(
-            'div',
-            { class: 'card stack' },
-            h('b', `${entry.name} has no holes mapped yet.`),
-            h('p', { class: 'small' }, `OpenStreetMap has its outline${course.greens.length ? ` and ${course.greens.length} greens` : ''}, but not the hole lines that say which green belongs to which hole. Anyone can add them at openstreetmap.org (a line from each tee to its green, tagged golf=hole with ref and par). Until then, use the Shot screen with a rangefinder distance.`),
-          ),
-        );
-        return;
+        // no hole lines on the map: the player maps each hole as they play it
+        course.holes = blankHoles(entry.holes === 9 ? 9 : 18);
+        course.custom = true;
+        toast(`${entry.name} has no holes on the map yet: map each one as you play`, 5000);
       }
       store.saveCourse(pack(course));
       store.set('courseView', { courseId: course.id, hole: 1 });
@@ -122,6 +118,43 @@ function pickView(root, U) {
       clear(results).append(h('p', null, `Could not load the course (${e.message}).`));
     }
   }
+  function addOwn() {
+    sheet('Add a course', (close) => {
+      const nm = h('input', { type: 'text', id: 'own-name', placeholder: 'Course name', 'aria-label': 'Course name' });
+      let n = 18;
+      return h(
+        'div',
+        { class: 'stack' },
+        nm,
+        segmented('own-holes', [[18, '18 holes'], [9, '9 holes']], 18, (v) => (n = v), { label: 'Number of holes' }),
+        h('p', { class: 'hint' }, 'Do this at the course: Pin High uses your position as the course’s location.'),
+        h(
+          'button',
+          {
+            class: 'btn pri',
+            type: 'button',
+            onclick: async () => {
+              const name = nm.value.trim();
+              if (!name) return toast('Give the course a name');
+              let at = cond.state().lastPos;
+              try {
+                at = await getPosition(10000);
+              } catch {
+                if (!at) return toast('Needs your location: allow it and try again', 3500);
+              }
+              const c = { id: `mine/${store.uid()}`, name, center: { lat: at.lat, lon: at.lon }, boundary: null, fetchedAt: Date.now(), custom: true, holes: blankHoles(n), greens: [], tees: [], fairways: [], bunkers: [], water: [], rough: [], range: [], pins: [] };
+              store.saveCourse(pack(c));
+              store.set('courseView', { courseId: c.id, hole: 1 });
+              close();
+              window.dispatchEvent(new HashChangeEvent('hashchange'));
+            },
+          },
+          'Add and start mapping',
+        ),
+      );
+    });
+  }
+
   const drawSaved = () => {
     const all = Object.values(store.courses());
     clear(savedBox);
@@ -141,7 +174,7 @@ function pickView(root, U) {
                 window.dispatchEvent(new HashChangeEvent('hashchange'));
               },
             },
-            h('span', null, h('b', c.name), h('br'), h('span', { class: 'small mute' }, `${c.holes.length} holes mapped · saved for offline`)),
+            h('span', null, h('b', c.name), h('br'), h('span', { class: 'small mute' }, `${c.holes.filter((x) => x.path.length >= 2).length} of ${c.holes.length} holes mapped · saved for offline`)),
             h('span', '›'),
           ),
           h(
@@ -184,6 +217,13 @@ function pickView(root, U) {
       h(
         'div',
         { class: 'card stack' },
+        h('h3', 'Course not on the map?'),
+        h('p', { class: 'small' }, 'Add it yourself and map each hole as you play: stand on the tee, tap; stand on the green, tap. Pin High keeps it for next time.'),
+        h('button', { class: 'btn', type: 'button', onclick: () => addOwn() }, 'Add a course'),
+      ),
+      h(
+        'div',
+        { class: 'card stack' },
         h('h3', 'Not at a course?'),
         h('p', { class: 'small' }, 'Open a small made-up links to see how it works: the hole maps, yardages, hazards and round tracking. Use “Tap: my ball” to put yourself anywhere on a hole.'),
         h(
@@ -214,6 +254,60 @@ function holeView(root, course, holeNo, U) {
   let tapMode = 'target';
   let wake = null;
   const pins = store.get(`pins.${course.id}`, {}); // pin positions this round, by hole
+  const view = { z: 1, tx: 0, ty: 0 }; // map zoom and pan on top of the fitted hole
+  const mapCard = h('div', { class: 'card stack' });
+  const zoomBtns = h('div', { class: 'row' });
+
+  // ---------- holes the player maps themselves ----------
+  const teeOf = (x) => (x.path.length >= 2 || x.teeOnly ? x.path[0] : null);
+  const greenOf = (x) => (x.green >= 0 ? course.greens[x.green].center : x.path.length >= 2 ? x.path[x.path.length - 1] : null);
+  const ready = (x) => !!(teeOf(x) && greenOf(x));
+  const persist = () => store.saveCourse(pack(course));
+  function setTee(p) {
+    const g = greenOf(hole);
+    hole.path = g ? [p, g] : [p];
+    hole.teeOnly = !g;
+    hole.lengthM = g ? distance(p, g) : 0;
+    persist();
+    toast(`Hole ${hole.number}: tee saved`);
+    update();
+  }
+  function setGreen(p) {
+    // snap to a mapped green within 25 m, else draw a round green of typical size
+    let gi = course.greens.findIndex((g) => pointInPolygon(p, g.poly) || distanceToPolygon(p, g.poly) < 25);
+    if (gi < 0) {
+      const pr = projector(p);
+      const poly = Array.from({ length: 24 }, (_, i) => pr.ll([Math.cos((i / 24) * 2 * Math.PI) * 14, Math.sin((i / 24) * 2 * Math.PI) * 12]));
+      course.greens.push({ poly, center: centroid(poly), mine: true });
+      gi = course.greens.length - 1;
+    }
+    hole.green = gi;
+    const t = teeOf(hole);
+    const c = course.greens[gi].center;
+    hole.path = t ? [t, c] : [c];
+    hole.teeOnly = false;
+    hole.lengthM = t ? distance(t, c) : 0;
+    persist();
+    toast(`Hole ${hole.number}: green saved`);
+    update();
+  }
+  function drawMapCard() {
+    clear(mapCard);
+    const has = { tee: !!teeOf(hole), green: !!greenOf(hole) };
+    const can = !!player && (player.acc ?? 99) < 25;
+    const body = [
+      h('p', { class: 'small' }, has.tee && has.green ? 'This hole is mapped. If the tee or green is wrong, stand on it and tap below.' : `This hole isn’t fully mapped yet${has.green ? ' (green done)' : has.tee ? ' (tee done)' : ''}. Stand on the tee and tap “Tee is here”; stand in the middle of the green and tap “Green is here”. Pin High remembers it for next time.`),
+      h(
+        'div',
+        { class: 'row' },
+        h('button', { class: `btn ${has.tee ? '' : 'pri'}`, type: 'button', disabled: !can, onclick: () => setTee({ lat: player.lat, lon: player.lon }) }, 'Tee is here'),
+        h('button', { class: `btn ${has.green ? '' : 'pri'}`, type: 'button', disabled: !can, onclick: () => setGreen({ lat: player.lat, lon: player.lon }) }, 'Green is here'),
+      ),
+      h('p', { class: 'hint' }, can ? `GPS ±${Math.round(player.acc)} m.` : player ? `Waiting for a tighter GPS fix (±${Math.round(player.acc)} m).` : 'Needs your location: allow it when asked.'),
+    ];
+    if (has.tee && has.green) mapCard.append(h('details', null, h('summary', null, h('b', 'Fix this hole’s map')), h('div', { class: 'stack' }, body)));
+    else mapCard.append(h('h3', `Map hole ${hole.number}`), ...body);
+  }
 
   const holeBar = h('div', { class: 'hole-bar', role: 'tablist', 'aria-label': 'Holes' });
   const head = h('div', { class: 'row between' });
@@ -258,7 +352,7 @@ function holeView(root, course, holeNo, U) {
     h(
       'div',
       { class: 'wrap section stack' },
-      h('div', { class: 'grid2' }, h('div', { class: 'stack' }, h('div', { class: 'mapbox' }, svg), h('div', { class: 'row between' }, segmented('tap', [['target', 'Tap: target'], ['ball', 'Tap: my ball']], tapMode, (v) => (tapMode = v), { small: true, label: 'What a tap on the map sets' }), h('button', { class: 'btn small', onclick: () => ((layup = null), (manualBall = null), update()) }, 'Clear')), mapNote), h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', 'Hazards on your line'), hazBox), logBox, roundBtns)),
+      h('div', { class: 'grid2' }, h('div', { class: 'stack' }, h('div', { class: 'mapbox' }, svg, zoomBtns), h('div', { class: 'row between' }, segmented('tap', [['target', 'Tap: target'], ['ball', 'Tap: my ball']], tapMode, (v) => (tapMode = v), { small: true, label: 'What a tap on the map sets' }), h('button', { class: 'btn small', onclick: () => ((layup = null), (manualBall = null), update()) }, 'Clear')), mapNote, mapCard), h('div', { class: 'stack' }, h('div', { class: 'card' }, h('h3', 'Hazards on your line'), hazBox), logBox, roundBtns)),
       h('p', { class: 'legend-free' }, 'Map data © OpenStreetMap contributors. Heights from Open-Meteo’s terrain model (90 m), so the slope figure is a guide.'),
     ),
   );
@@ -289,6 +383,9 @@ function holeView(root, course, holeNo, U) {
     hole = course.holes.find((x) => x.number === n) || hole;
     layup = null;
     manualBall = null;
+    view.z = 1;
+    view.tx = 0;
+    view.ty = 0;
     store.set('courseView', { courseId: course.id, hole: hole.number });
     drawHoleBar();
     drawLogger();
@@ -309,14 +406,15 @@ function holeView(root, course, holeNo, U) {
     if (player && distance(player, course.center) < 2500) {
       const onHole = distance(player, target().point) < (hole.lengthM || 400) + 60;
       if (onHole) return { p: player, src: 'gps' };
-      return { p: hole.path[0], src: 'elsewhere' };
+      return { p: teeOf(hole) || player, src: teeOf(hole) ? 'elsewhere' : 'gps' };
     }
-    return { p: hole.path[0], src: 'tee' };
+    return { p: teeOf(hole) || greenOf(hole) || course.center, src: 'tee' };
   }
 
   // ---------- drawing ----------
   let geom = null;
   function drawMap() {
+    if (!ready(hole)) return;
     const W = svg.clientWidth || 360;
     const H = svg.clientHeight || 480;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -335,15 +433,21 @@ function holeView(root, course, holeNo, U) {
     const pad = 10;
     const k = Math.min((W - 2 * pad) / (maxX - minX), (H - 2 * pad) / (maxY - minY));
     const cx = (minX + maxX) / 2;
-    const toS = ([x, y]) => [W / 2 + (x - cx) * k, H - pad - (y - minY) * k];
+    const base = ([x, y]) => [W / 2 + (x - cx) * k, H - pad - (y - minY) * k];
+    const toS = (q) => {
+      const [bx, by] = base(q);
+      return [bx * view.z + view.tx, by * view.z + view.ty];
+    };
     const P = (p) => toS(rot(pr.xy(p)));
     const fromS = (sx, sy) => {
-      const x = (sx - W / 2) / k + cx;
-      const y = (H - pad - sy) / k + minY;
+      const bx = (sx - view.tx) / view.z;
+      const by = (sy - view.ty) / view.z;
+      const x = (bx - W / 2) / k + cx;
+      const y = (H - pad - by) / k + minY;
       // inverse rotation
       return pr.ll([x * cb + y * sb, -x * sb + y * cb]);
     };
-    geom = { fromS };
+    geom = { fromS, W, H, baseOf: (p) => base(rot(pr.xy(p))) };
     void maxX;
     void minX;
     const poly = (ring, fill, extra = {}) => s('path', { d: `M${ring.map((p) => P(p).map((v) => v.toFixed(1)).join(',')).join('L')}Z`, fill, ...extra });
@@ -358,8 +462,8 @@ function holeView(root, course, holeNo, U) {
     // yardage arcs from the middle of the green
     const gc = P(t.point);
     for (const yd of U.dl === 'yds' ? [100, 150, 200, 250] : [100, 150, 200]) {
-      const r = U.dM(yd) * k;
-      if (r > H * 1.3) continue;
+      const r = U.dM(yd) * k * view.z;
+      if (r > H * 1.3 * view.z) continue;
       svg.append(s('circle', { cx: gc[0], cy: gc[1], r, fill: 'none', stroke: 'rgba(255,255,255,.55)', 'stroke-width': 1, 'stroke-dasharray': '2 5' }));
       const ly = gc[1] + r;
       if (ly < H - 8) svg.append(s('text', { x: gc[0] + 6, y: ly - 4, fill: 'rgba(255,255,255,.9)', style: 'font-size:12px' }, String(yd)));
@@ -386,7 +490,7 @@ function holeView(root, course, holeNo, U) {
       svg.append(s('line', { x1: B[0], y1: B[1], x2: fp[0], y2: fp[1], stroke: 'rgba(255,210,63,.85)', 'stroke-width': 2 }));
     }
     if (inView) {
-      if (bp.src === 'gps' && player?.acc) svg.append(s('circle', { cx: B[0], cy: B[1], r: Math.max(8, player.acc * k), fill: 'rgba(47,127,193,.18)' }));
+      if (bp.src === 'gps' && player?.acc) svg.append(s('circle', { cx: B[0], cy: B[1], r: Math.max(8, player.acc * k * view.z), fill: 'rgba(47,127,193,.18)' }));
       svg.append(s('circle', { cx: B[0], cy: B[1], r: 8, fill: bp.src === 'gps' ? '#2f7fc1' : '#fff', stroke: bp.src === 'gps' ? '#fff' : '#14211a', 'stroke-width': 2.5 }));
     }
   }
@@ -396,13 +500,71 @@ function holeView(root, course, holeNo, U) {
     return g;
   }
 
-  // tap on the map
-  let down = null;
-  svg.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
-  svg.addEventListener('pointerup', (e) => {
-    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10 || !geom) return;
+  // ---------- map gestures: tap, drag to pan, pinch or wheel to zoom ----------
+  const ptrs = new Map();
+  let g0 = null;
+  let moved = false;
+  let raf = 0;
+  const redraw = () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => drawMap());
+  };
+  const local = (e) => {
     const r = svg.getBoundingClientRect();
-    const p = geom.fromS(e.clientX - r.left, e.clientY - r.top);
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const clampView = () => {
+    view.z = Math.max(1, Math.min(10, view.z));
+    if (view.z === 1) {
+      view.tx = 0;
+      view.ty = 0;
+    }
+  };
+  const startGesture = () => {
+    const ps = [...ptrs.values()];
+    g0 = { z: view.z, tx: view.tx, ty: view.ty, ps: ps.map((p) => ({ ...p })) };
+  };
+  svg.addEventListener('pointerdown', (e) => {
+    svg.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, local(e));
+    if (ptrs.size === 1) moved = false;
+    startGesture();
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!ptrs.has(e.pointerId) || !g0) return;
+    ptrs.set(e.pointerId, local(e));
+    const ps = [...ptrs.values()];
+    if (ps.length >= 2 && g0.ps.length >= 2) {
+      const d0 = Math.hypot(g0.ps[0].x - g0.ps[1].x, g0.ps[0].y - g0.ps[1].y) || 1;
+      const d1 = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+      const m0 = { x: (g0.ps[0].x + g0.ps[1].x) / 2, y: (g0.ps[0].y + g0.ps[1].y) / 2 };
+      const m1 = { x: (ps[0].x + ps[1].x) / 2, y: (ps[0].y + ps[1].y) / 2 };
+      view.z = g0.z * (d1 / d0);
+      clampView();
+      const f = view.z / g0.z;
+      view.tx = m1.x - (m0.x - g0.tx) * f;
+      view.ty = m1.y - (m0.y - g0.ty) * f;
+      moved = true;
+      redraw();
+    } else if (ps.length === 1) {
+      const dx = ps[0].x - g0.ps[0].x;
+      const dy = ps[0].y - g0.ps[0].y;
+      if (Math.hypot(dx, dy) > 8) moved = true;
+      if (moved && view.z > 1) {
+        view.tx = g0.tx + dx;
+        view.ty = g0.ty + dy;
+        redraw();
+      }
+    }
+  });
+  const end = (e) => {
+    const wasTap = ptrs.size === 1 && !moved;
+    ptrs.delete(e.pointerId);
+    if (ptrs.size) startGesture();
+    else g0 = null;
+    if (!wasTap || e.type !== 'pointerup' || !geom || !ready(hole)) return;
+    const q = local(e);
+    const p = geom.fromS(q.x, q.y);
     const t = target();
     if (tapMode === 'ball') {
       manualBall = p;
@@ -415,7 +577,48 @@ function holeView(root, course, holeNo, U) {
     } else if (layup && distance(layup, p) < 12) layup = null;
     else layup = p;
     update();
-  });
+  };
+  svg.addEventListener('pointerup', end);
+  svg.addEventListener('pointercancel', end);
+  svg.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const q = local(e);
+      const z0 = view.z;
+      view.z = z0 * Math.exp(-e.deltaY * 0.0015);
+      clampView();
+      const f = view.z / z0;
+      if (view.z > 1) {
+        view.tx = q.x - (q.x - view.tx) * f;
+        view.ty = q.y - (q.y - view.ty) * f;
+      }
+      redraw();
+    },
+    { passive: false },
+  );
+  /** Zoom to the green (or back out to the whole hole). */
+  function greenView() {
+    const t = target();
+    if (!geom || !t.green) return;
+    const pts = t.green.poly.map(geom.baseOf);
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    const bw = Math.max(...xs) - Math.min(...xs) || 1;
+    const bh = Math.max(...ys) - Math.min(...ys) || 1;
+    view.z = Math.min(10, (geom.W * 0.55) / bw, (geom.H * 0.55) / bh);
+    clampView();
+    const cxg = (Math.max(...xs) + Math.min(...xs)) / 2;
+    const cyg = (Math.max(...ys) + Math.min(...ys)) / 2;
+    view.tx = geom.W / 2 - cxg * view.z;
+    view.ty = geom.H / 2 - cyg * view.z;
+    drawMap();
+  }
+  zoomBtns.className = 'zoom-btns';
+  zoomBtns.append(
+    h('button', { type: 'button', class: 'zb', 'aria-label': 'Zoom to the green', onclick: () => greenView() }, 'Green'),
+    h('button', { type: 'button', class: 'zb', 'aria-label': 'Show the whole hole', onclick: () => ((view.z = 1), clampView(), drawMap()) }, 'Hole'),
+  );
 
   // ---------- numbers ----------
   const elevLater = debounce(async () => {
@@ -496,9 +699,34 @@ function holeView(root, course, holeNo, U) {
   }
 
   function update() {
+    drawMapCard();
+    if (!ready(hole)) {
+      unmapped();
+      return;
+    }
+    zoomBtns.hidden = false;
     drawMap();
     numbers();
     elevLater();
+  }
+
+  /** A hole without both a tee and a green: what we can show, and how to map it. */
+  function unmapped() {
+    zoomBtns.hidden = true;
+    clear(svg);
+    const W = svg.clientWidth || 360;
+    const H = svg.clientHeight || 480;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.append(s('rect', { x: 0, y: 0, width: W, height: H, fill: 'var(--map-bg)' }), s('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', fill: '#fff', style: 'font-size:16px' }, 'Not mapped yet: see “Map hole” below'));
+    clear(head).append(h('h2', { style: { color: 'var(--deep-ink)' } }, `Hole ${hole.number}`), h('span', { class: 'sub' }, hole.par ? `Par ${hole.par}` : ''));
+    const g = greenOf(hole);
+    const cell = (k, v, cls = '') => h('div', { class: cls }, h('div', { class: 'v num' }, v == null ? '–' : String(Math.round(U.d(v)))), h('div', { class: 'k' }, k));
+    const mid = g && player ? distance(player, g) : null;
+    const gr = hole.green >= 0 && player ? greenDepths(player, course.greens[hole.green].poly) : null;
+    clear(dist3).append(cell('Front', gr ? gr.front : null), cell('Middle', mid, 'mid'), cell('Back', gr ? gr.back : null));
+    clear(plEl).append(h('p', { class: 'sub' }, g ? (player ? 'To the middle of the green from you.' : 'Green mapped: yardages appear once GPS has you.') : 'Map the green to get yardages on this hole.'));
+    clear(hazBox).append(h('p', { class: 'small mute' }, 'Shown once the hole is mapped.'));
+    mapNote.textContent = '';
   }
 
   // ---------- round ----------
@@ -509,19 +737,23 @@ function holeView(root, course, holeNo, U) {
     clear(roundBtns);
     if (!act || act.courseId !== course.id) {
       logBox.append(
-        h('h3', 'Track this round'),
-        h('p', { class: 'small' }, 'Log each stroke as you go and Pin High scores every shot with strokes gained, then shows where your strokes go.'),
+        h('h3', 'Play a round'),
+        h('p', { class: 'small' }, 'A scorecard for you and up to three partners, with Stableford points and shots given by stroke index. Or log every shot for strokes gained and smart club distances.'),
         h(
           'button',
           {
             class: 'btn pri',
             onclick: async () => {
-              if (act && !(await ask('Round in progress', `You have an unfinished round at ${act.courseName}. Finish it and start here?`, 'Start new'))) return;
+              if (act && !(await ask('Round in progress', `You have an unfinished round at ${act.courseName}. Save it and start here?`, 'Start new'))) return;
               if (act) rounds.finish();
-              rounds.start({ courseId: course.id, courseName: course.name, holes: course.holes.map((x) => ({ number: x.number, par: x.par })) });
-              wake = await wakeLock();
-              drawLogger();
-              drawHoleBar();
+              setupRound({
+                course,
+                onStart: async () => {
+                  wake = await wakeLock();
+                  drawLogger();
+                  drawHoleBar();
+                },
+              });
             },
           },
           'Start a round here',
@@ -529,20 +761,38 @@ function holeView(root, course, holeNo, U) {
       );
       return;
     }
-    log = logger(logBox, {
+    const i = course.holes.indexOf(hole);
+    const sc = holeScore(logBox, {
       number: hole.number,
       U,
-      autoDistM: () => {
-        const bp = ballPos();
-        if ((bp.src === 'tee' || bp.src === 'elsewhere') && rounds.hole(rounds.active(), hole.number)?.shots.length) return null;
-        return distance(bp.p, target().aim);
-      },
-      onHoled: () => {
-        const i = course.holes.indexOf(hole);
-        if (i < course.holes.length - 1) goHole(course.holes[i + 1].number);
-        else toast('Last hole done: finish the round below');
-      },
+      onPrev: i > 0 ? () => goHole(course.holes[i - 1].number) : null,
+      onNext: i < course.holes.length - 1 ? () => goHole(course.holes[i + 1].number) : null,
       onChange: () => drawHoleBar(),
+      shotLogger: (box) => {
+        log = logger(box, {
+          number: hole.number,
+          U,
+          autoDistM: () => {
+            if (!ready(hole)) return null;
+            const bp = ballPos();
+            if ((bp.src === 'tee' || bp.src === 'elsewhere') && rounds.hole(rounds.active(), hole.number)?.shots.length) return null;
+            return distance(bp.p, target().aim);
+          },
+          position: () => {
+            if (!ready(hole)) return player && (player.acc ?? 99) < 15 ? { lat: player.lat, lon: player.lon, acc: player.acc } : null;
+            const bp = ballPos();
+            return bp.src === 'gps' ? { lat: bp.p.lat, lon: bp.p.lon, acc: player?.acc ?? null } : null;
+          },
+          onHoled: () => {
+            if (i < course.holes.length - 1) goHole(course.holes[i + 1].number);
+            else toast('Last hole done: finish the round below');
+          },
+          onChange: () => {
+            drawHoleBar();
+            sc.redraw();
+          },
+        });
+      },
     });
     roundBtns.append(
       h(
@@ -550,7 +800,7 @@ function holeView(root, course, holeNo, U) {
         {
           class: 'btn pri',
           onclick: async () => {
-            if (!(await ask('Finish round', 'Save this round and see your strokes gained?', 'Finish'))) return;
+            if (!(await ask('Finish round', 'Save this round to your rounds and stats?', 'Finish'))) return;
             rounds.finish();
             store.set(`pins.${course.id}`, {});
             location.hash = '#stats';

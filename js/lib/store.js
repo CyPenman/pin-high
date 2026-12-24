@@ -41,6 +41,9 @@ export const DEFAULT_SETTINGS = {
   ref: { preset: 'mild', ...REF_PRESETS.mild },
   exposure: 1, // wind scale: 1 open/links, 0.85 some shelter, 0.7 sheltered
   onboarded: false,
+  myName: 'You',
+  myIndex: null, // official Handicap Index, if the player enters it
+  firmness: 'normal', // ground: soft, normal or firm (for roll in smart distances)
 };
 export function settings() {
   const s = read('settings', null) || {};
@@ -114,7 +117,7 @@ export function deleteCourse(id) {
 }
 
 // ---- backup ----
-const BACKUP_KEYS = ['settings', 'bag', 'rounds', 'courses', 'shot', 'weather'];
+const BACKUP_KEYS = ['settings', 'bag', 'rounds', 'courses', 'shot', 'weather', 'cards', 'active'];
 export function exportAll() {
   return { app: 'pin-high', version: 1, savedAt: new Date().toISOString(), data: Object.fromEntries(BACKUP_KEYS.map((k) => [k, read(k, null)])) };
 }
